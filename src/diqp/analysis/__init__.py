@@ -30,6 +30,7 @@ from diqp.analysis.splits import (
 )
 from diqp.analysis.statistics import compute_dataset_statistics
 from diqp.analysis.structural import run_structural_validation
+from diqp.analysis.training_advisor import build_training_readiness
 from diqp.analysis.versioning import compare_runs, resolve_run_dir, save_comparison_artifacts
 
 __all__ = [
@@ -42,6 +43,7 @@ __all__ = [
     "build_quality_dimensions",
     "build_recommendations",
     "build_split_report",
+    "build_training_readiness",
     "check_split_manifest_staleness",
     "compare_runs",
     "compute_dataset_statistics",

@@ -96,7 +96,22 @@ def test_full_cli_workflow_and_source_immutability(tmp_path: Path) -> None:
     html = html_path.read_text(encoding="utf-8")
     assert '<html lang="vi">' in html
     assert "Chưa cung cấp thông tin chia tập (split)" in html
+    assert "Đánh giá &amp; Gợi ý Training" in html
+    assert "Chất lượng tổng thể" in html
+    assert "Đặt lại bộ lọc" in html
+    assert "RF-DETR" in html
     assert "<svg" in html
+    for untranslated in (
+        "Total Images",
+        "Findings by Severity",
+        "Analysis Modules Status",
+        "Independent Quality Dimensions",
+        "Evidence-Based Recommendations",
+        "Known Limitations",
+        "Finding Detail",
+        "No split metadata supplied",
+    ):
+        assert untranslated not in html, f"Unexpected English text in Vietnamese report: {untranslated}"
     # Enforce Section 21.2 forbidden action buttons check (English & Vietnamese)
     for forbidden_btn in (
         "Fix",
@@ -210,3 +225,47 @@ def test_cli_audit_predictions_and_select_unlabeled(tmp_path: Path) -> None:
     assert r_sel.exit_code == 0, r_sel.output
     assert "selected=2/2" in r_sel.output
     assert snapshot_tree(unlabeled) == before_unlabeled
+
+
+def test_cli_three_levels_and_full_check_workflow(tmp_path: Path) -> None:
+    ds = tmp_path / "ds_levels"
+    ws = tmp_path / "ws_levels"
+    _create_sample_dataset(ds)
+    before = snapshot_tree(ds)
+
+    # Level 1: quick-check
+    r_q = runner.invoke(app, ["quick-check", str(ds), "--workspace", str(ws)])
+    assert r_q.exit_code == 0, r_q.output
+    assert "mode=quick" in r_q.output
+    assert "Training readiness:" in r_q.output
+    assert snapshot_tree(ds) == before
+
+    # Level 2: standard-check (runs G/H/I/J/K/M, skips D/E/F)
+    r_s = runner.invoke(app, ["standard-check", str(ds), "--workspace", str(ws)])
+    assert r_s.exit_code == 0, r_s.output
+    assert "mode=standard" in r_s.output
+    assert snapshot_tree(ds) == before
+
+    runs_dir = ws / "runs"
+    std_run = sorted(
+        (p for p in runs_dir.iterdir() if p.is_dir()),
+        key=lambda p: ((p / "summary.json").stat().st_mtime_ns, p.name),
+    )[-1]
+    std_sum = json.loads((std_run / "summary.json").read_text(encoding="utf-8"))
+    std_mods = {m["module_id"]: m["status"] for m in std_sum["modules"]}
+    assert std_mods["module_d_embeddings"] == "skipped"
+    assert std_mods["module_g_geometry"] == "completed"
+    assert (std_run / "training_readiness.json").is_file()
+    assert (std_run / "split_report.json").is_file()
+
+    # Alias --mode medium also resolves to standard cleanly
+    r_med = runner.invoke(app, ["analyze", str(ds), "--workspace", str(ws), "--mode", "medium"])
+    assert r_med.exit_code == 0, r_med.output
+    assert "mode=standard" in r_med.output
+
+    # Level 3: full-check with split simulation
+    r_f = runner.invoke(app, ["full-check", str(ds), "--workspace", str(ws), "--plan-splits"])
+    assert r_f.exit_code == 0, r_f.output
+    assert "mode=full" in r_f.output
+    assert "Split simulation" in r_f.output
+    assert snapshot_tree(ds) == before

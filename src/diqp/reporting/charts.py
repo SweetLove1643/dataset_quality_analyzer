@@ -66,11 +66,11 @@ def svg_class_distribution_chart(
         )
         parts.append(
             f'<rect x="{left_pad}" y="{y + 2}" width="{obj_w:.1f}" height="10" rx="2" fill="#2563eb">'
-            f'<title>{escape(name)}: {obj_cnt} ({cls["object_pct"]}%)</title></rect>'
+            f'<title>{escape(name)}: {obj_cnt} ({cls.get("object_pct", 0)}%)</title></rect>'
         )
         parts.append(
             f'<rect x="{left_pad}" y="{y + 14}" width="{img_w:.1f}" height="10" rx="2" fill="#0d9488">'
-            f'<title>{escape(name)}: {img_cnt} ({cls["image_pct"]}%)</title></rect>'
+            f'<title>{escape(name)}: {img_cnt} ({cls.get("image_pct", 0)}%)</title></rect>'
         )
         parts.append(
             f'<text x="{left_pad + max(obj_w, img_w) + 6:.1f}" y="{y + 15}" font-size="10.5" fill="#475569">'
@@ -352,6 +352,82 @@ def svg_source_group_chart(
         )
         parts.append(
             f'<text x="{left_pad + bw + 8:.1f}" y="{y + 15}" font-size="10.5" fill="#334155">{cnt} ({pct}%)</text>'
+        )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def svg_quality_gauge_chart(
+    score_pct: float,
+    verdict_label: str,
+    color: str = "#2563eb",
+    *,
+    lang: str = "vi",
+) -> str:
+    """Horizontal quality gauge SVG for the Training Readiness summary."""
+    pct = max(0.0, min(100.0, float(score_pct)))
+    title = "Chỉ số chất lượng Dataset" if lang == "vi" else "Overall Dataset Quality Score"
+    bar_w = 380.0
+    fill_w = max(4.0, (pct / 100.0) * bar_w) if pct > 0 else 0.0
+    return (
+        f'<svg viewBox="0 0 420 120" class="chart-svg" role="img" aria-label="{escape(title)}">'
+        '<rect x="0" y="0" width="420" height="120" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>'
+        f'<text x="20" y="28" font-size="12" font-weight="600" fill="#475569">{escape(title)}</text>'
+        f'<text x="20" y="64" font-size="28" font-weight="800" fill="{escape(color)}">{pct:.1f}%</text>'
+        f'<text x="128" y="62" font-size="12.5" font-weight="650" fill="#0f172a">{escape(verdict_label)}</text>'
+        '<rect x="20" y="82" width="380" height="16" rx="8" fill="#e2e8f0"/>'
+        f'<rect x="20" y="82" width="{fill_w:.1f}" height="16" rx="8" fill="{escape(color)}"/>'
+        '</svg>'
+    )
+
+
+def svg_readiness_breakdown_chart(
+    components: list[dict[str, Any]],
+    *,
+    lang: str = "vi",
+) -> str:
+    """Horizontal bar chart showing the 6 Training Readiness score components."""
+    if not components:
+        msg = "Chưa có điểm thành phần." if lang == "vi" else "No readiness components available."
+        return _empty_svg(msg, width=640, height=130)
+
+    width = 740
+    left_pad = 225
+    right_pad = 95
+    top_pad = 18
+    row_h = 30
+    height = top_pad + len(components) * row_h + 12
+    bar_area = width - left_pad - right_pad
+    na_lbl = "Chưa đánh giá" if lang == "vi" else "Not assessed"
+
+    parts = [
+        f'<svg viewBox="0 0 {width} {height}" class="chart-svg" role="img" aria-label="Quality breakdown">',
+        '<rect x="0" y="0" width="100%" height="100%" rx="8" fill="#ffffff"/>',
+    ]
+    for idx, comp in enumerate(components):
+        y = top_pad + idx * row_h
+        title = str(comp.get("title_vi" if lang == "vi" else "title_en", comp.get("component_id", "")))
+        assessed = bool(comp.get("assessed")) and comp.get("score_pct") is not None
+        score = float(comp["score_pct"]) if assessed else 0.0
+        bw = max(2.0, (score / 100.0) * bar_area) if assessed and score > 0 else 0.0
+        color = "#059669" if score >= 85 else ("#2563eb" if score >= 70 else ("#d97706" if score >= 50 else "#dc2626"))
+        if not assessed:
+            color = "#94a3b8"
+        val_txt = f"{score:.1f}%" if assessed else na_lbl
+
+        parts.append(
+            f'<text x="{left_pad - 10}" y="{y + 16}" text-anchor="end" font-size="11.5" fill="#1e293b">{escape(title)}</text>'
+        )
+        parts.append(
+            f'<rect x="{left_pad}" y="{y + 6}" width="{bar_area}" height="14" rx="3" fill="#f1f5f9"/>'
+        )
+        if bw > 0:
+            parts.append(
+                f'<rect x="{left_pad}" y="{y + 6}" width="{bw:.1f}" height="14" rx="3" fill="{color}">'
+                f'<title>{escape(title)}: {val_txt}</title></rect>'
+            )
+        parts.append(
+            f'<text x="{left_pad + bar_area + 8}" y="{y + 17}" font-size="11" font-weight="600" fill="#334155">{escape(val_txt)}</text>'
         )
     parts.append("</svg>")
     return "".join(parts)

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from diqp.adapters import MappingRequiredError, detect_format, get_adapter
 from diqp.analysis.active_learning import run_active_learning_selection
@@ -31,8 +32,9 @@ from diqp.analysis.segmentation import generate_segmentation_overlays, run_segme
 from diqp.analysis.splits import build_split_report, simulate_split_proposal
 from diqp.analysis.statistics import compute_dataset_statistics
 from diqp.analysis.structural import run_structural_validation
+from diqp.analysis.training_advisor import build_training_readiness
 from diqp.analysis.versioning import compare_runs, resolve_run_dir, save_comparison_artifacts
-from diqp.config.models import DiqpConfig, validate_workspace_outside_dataset
+from diqp.config.models import DiqpConfig, save_config, validate_workspace_outside_dataset
 from diqp.core.discovery import DiscoveryResult, discover_files
 from diqp.core.logging_utils import configure_logging
 from diqp.core.manifest import build_run_manifest
@@ -82,6 +84,37 @@ class RunResult:
     findings: list[FindingRecord]
     summary: dict[str, Any]
     report_path: Path | None = None
+    duplicate_groups_payload: dict[str, Any] | None = None
+
+
+@dataclass(slots=True)
+class CombinedPipelineResult:
+    """Outcome of a single/combined quick-check, standard-check, or full-check run."""
+
+    run_result: RunResult
+    config_initialized: bool = False
+    split_proposal: dict[str, Any] | None = None
+    split_json_path: Path | None = None
+    split_csv_path: Path | None = None
+    active_learning_result: dict[str, Any] | None = None
+
+
+def normalize_analysis_mode(mode: str) -> Literal["quick", "standard", "full"]:
+    """Normalize user-facing mode aliases to canonical quick | standard | full."""
+    mapping: dict[str, Literal["quick", "standard", "full"]] = {
+        "quick": "quick",
+        "fast": "quick",
+        "standard": "standard",
+        "medium": "standard",
+        "full": "full",
+        "detailed": "full",
+    }
+    norm = mapping.get(mode.strip().lower())
+    if norm is None:
+        raise ValueError(
+            f"Invalid --mode '{mode}'. Expected quick|fast, standard|medium, or full|detailed."
+        )
+    return norm
 
 
 def _select_adapter_or_raise(
@@ -166,8 +199,9 @@ def _execute_pipeline(
     config: DiqpConfig,
     run_statistics: bool,
     run_m2_modules: bool,
-    quick_mode: bool,
+    analysis_mode: Literal["quick", "standard", "full"] = "full",
     generate_report: bool,
+    include_split_report: bool = False,
     max_images: int | None = None,
     classes: list[str] | None = None,
     split: str | None = None,
@@ -178,6 +212,8 @@ def _execute_pipeline(
     model_version: str | None = None,
     report_lang: str | None = None,
 ) -> RunResult:
+    quick_mode = analysis_mode == "quick"
+    full_mode = analysis_mode == "full"
     t0 = time.perf_counter()
     resolved_root, resolved_ws = validate_workspace_outside_dataset(dataset_root, workspace)
     run_id, run_dir = create_run_dir(resolved_ws)
@@ -259,13 +295,13 @@ def _execute_pipeline(
             )
         )
 
-    # Module D: Visual embeddings (run before Module C so image embeddings feed near-duplicate detection)
+    # Module D: Visual embeddings (run in 'full' mode before Module C so image embeddings feed near-dup detection)
     t_mod = time.perf_counter()
     emb_bundle: EmbeddingBundle | None = None
     emb_summary: dict[str, Any] | None = None
     resolved_device = "cpu"
     encoder_info: dict[str, Any] | None = None
-    if run_m2_modules and not quick_mode and config.analysis.embeddings:
+    if run_m2_modules and full_mode and config.analysis.embeddings:
         try:
             emb_bundle = extract_dataset_embeddings(dataset, config, resolved_ws)
         except EncoderUnavailableError as exc:
@@ -288,12 +324,17 @@ def _execute_pipeline(
             )
         )
     else:
+        skip_reason = (
+            "Skipped in scan-only mode."
+            if not run_m2_modules
+            else (f"Skipped in '{analysis_mode}' mode." if not full_mode else "Disabled in configuration.")
+        )
         modules.append(
             ModuleExecutionStatus(
                 module_id="module_d_embeddings",
                 name="Module D — Visual Embeddings & Cache",
                 status="skipped",
-                reason="Skipped in scan/quick mode." if (not run_m2_modules or quick_mode) else "Disabled in configuration.",
+                reason=skip_reason,
             )
         )
 
@@ -303,10 +344,13 @@ def _execute_pipeline(
     dup_payload: dict[str, Any] | None = None
     if run_m2_modules and config.analysis.duplicate_detection:
         eff_cfg = config
-        if quick_mode:
+        if analysis_mode == "quick":
             eff_cfg = config.model_copy(deep=True)
             eff_cfg.analysis.duplicates.perceptual_hash = False
             eff_cfg.analysis.duplicates.burst_grouping = False
+            eff_cfg.analysis.duplicates.embedding_similarity = False
+        elif analysis_mode == "standard":
+            eff_cfg = config.model_copy(deep=True)
             eff_cfg.analysis.duplicates.embedding_similarity = False
         img_embs = emb_bundle.image_embedding_map() if emb_bundle is not None else None
         dup_summary, dup_payload, dup_findings = run_duplicate_detection(
@@ -674,6 +718,29 @@ def _execute_pipeline(
         model_audit_summary=model_audit_summary,
     )
 
+    ann_type_counts = dict(
+        Counter(obj.annotation_type.value for im in dataset.images for obj in im.annotations)
+    )
+    training_readiness = build_training_readiness(
+        statistics=statistics,
+        findings=findings,
+        dataset_manifest=dataset.manifest.model_dump(mode="json"),
+        analysis_mode=analysis_mode if run_statistics else "scan",
+        duplicates_summary=dup_summary,
+        geometry_summary=geom_summary,
+        segmentation_summary=seg_summary,
+        clustering_summary=cluster_summary,
+        cross_class_summary=cross_summary,
+        coverage_summary=cov_summary,
+        domain_summary=dom_summary,
+        policy_summary=pol_summary,
+        model_audit_summary=model_audit_summary,
+        annotation_type_counts=ann_type_counts,
+    )
+    split_report_payload: dict[str, Any] | None = None
+    if include_split_report:
+        split_report_payload = build_split_report(dataset, dup_payload)
+
     has_critical = any(f.severity.value == "critical" for f in findings)
     manifest = build_run_manifest(
         run_id=run_id,
@@ -715,6 +782,9 @@ def _execute_pipeline(
         model_audit_summary=model_audit_summary,
         evaluation_evidence=evaluation_evidence,
         hard_examples_summary=hard_examples_summary,
+        analysis_mode=analysis_mode if run_statistics else "scan",
+        training_readiness=training_readiness,
+        split_report=split_report_payload,
     )
 
     with ProjectDatabase(resolved_ws / "diqp.sqlite") as db:
@@ -733,6 +803,7 @@ def _execute_pipeline(
         findings=findings,
         summary=summary,
         report_path=report_path,
+        duplicate_groups_payload=dup_payload,
     )
 
 
@@ -754,7 +825,7 @@ def run_scan(
         config=config,
         run_statistics=False,
         run_m2_modules=False,
-        quick_mode=True,
+        analysis_mode="quick",
         generate_report=generate_report,
         max_images=max_images,
         classes=classes,
@@ -772,6 +843,7 @@ def run_analyze(
     classes: list[str] | None = None,
     split: str | None = None,
     generate_report: bool = True,
+    include_split_report: bool = False,
     predictions_path: Path | None = None,
     eval_summary_path: Path | None = None,
     compare_eval_path: Path | None = None,
@@ -780,15 +852,17 @@ def run_analyze(
     report_lang: str | None = None,
 ) -> RunResult:
     """Parse dataset and run structural validation + dataset statistics + HTML report."""
+    norm_mode = normalize_analysis_mode(mode)
     return _execute_pipeline(
-        command=f"analyze ({mode})",
+        command=f"analyze ({norm_mode})",
         dataset_root=dataset_root,
         workspace=workspace,
         config=config,
         run_statistics=True,
         run_m2_modules=True,
-        quick_mode=(mode == "quick"),
+        analysis_mode=norm_mode,
         generate_report=generate_report,
+        include_split_report=include_split_report,
         max_images=max_images,
         classes=classes,
         split=split,
@@ -798,6 +872,103 @@ def run_analyze(
         model_name=model_name,
         model_version=model_version,
         report_lang=report_lang,
+    )
+
+
+def run_combined_check(
+    dataset_root: Path,
+    workspace: Path,
+    config: DiqpConfig,
+    *,
+    mode: str = "full",
+    command_name: str = "full-check",
+    auto_init: bool = True,
+    include_split_report: bool = True,
+    plan_splits: bool = False,
+    split_strategy: str = "group_stratified",
+    split_seed: int = 42,
+    unlabeled_dir: Path | None = None,
+    unlabeled_budget: int = 100,
+    unlabeled_strategy: str = "hybrid",
+    max_images: int | None = None,
+    classes: list[str] | None = None,
+    split: str | None = None,
+    generate_report: bool = True,
+    predictions_path: Path | None = None,
+    eval_summary_path: Path | None = None,
+    compare_eval_path: Path | None = None,
+    model_name: str | None = None,
+    model_version: str | None = None,
+    report_lang: str | None = None,
+) -> CombinedPipelineResult:
+    """Ergonomic single-entry command combining init, analysis, split report/simulation, and active learning."""
+    resolved_ds, resolved_ws = validate_workspace_outside_dataset(dataset_root, workspace)
+    config_initialized = False
+    cfg_file = resolved_ws / "diqp.yaml"
+    if auto_init and not cfg_file.is_file():
+        save_config(config, cfg_file)
+        config_initialized = True
+
+    norm_mode = normalize_analysis_mode(mode)
+    run_res = _execute_pipeline(
+        command=command_name,
+        dataset_root=resolved_ds,
+        workspace=resolved_ws,
+        config=config,
+        run_statistics=True,
+        run_m2_modules=True,
+        analysis_mode=norm_mode,
+        generate_report=generate_report,
+        include_split_report=include_split_report,
+        max_images=max_images,
+        classes=classes,
+        split=split,
+        predictions_path=predictions_path,
+        eval_summary_path=eval_summary_path,
+        compare_eval_path=compare_eval_path,
+        model_name=model_name,
+        model_version=model_version,
+        report_lang=report_lang,
+    )
+
+    split_prop: dict[str, Any] | None = None
+    split_json_p: Path | None = None
+    split_csv_p: Path | None = None
+    if plan_splits:
+        dup_payload = run_res.duplicate_groups_payload
+        if dup_payload is None:
+            _, dup_payload, _ = run_duplicate_detection(run_res.dataset, config)
+        split_prop = simulate_split_proposal(
+            run_res.dataset,
+            strategy=split_strategy,
+            ratios=config.splits.ratios,
+            seed=split_seed,
+            group_by=config.splits.group_by,
+            include_exact_duplicates=True,
+            include_near_duplicates=True,
+            include_burst_groups=True,
+            duplicate_groups_payload=dup_payload,
+        )
+        split_json_p, split_csv_p = save_split_proposal(resolved_ws, split_prop)
+
+    al_res: dict[str, Any] | None = None
+    if unlabeled_dir is not None:
+        al_res = run_select_unlabeled(
+            unlabeled_dir,
+            resolved_ws,
+            config,
+            budget=unlabeled_budget,
+            strategy=unlabeled_strategy,
+            run_id=run_res.run_id,
+        )
+
+    return CombinedPipelineResult(
+        run_result=run_res,
+        config_initialized=config_initialized,
+        split_proposal=split_prop,
+        split_json_path=split_json_p,
+        split_csv_path=split_csv_p,
+        active_learning_result=al_res,
     )
 
 
@@ -822,7 +993,7 @@ def run_audit_predictions(
         config=config,
         run_statistics=True,
         run_m2_modules=True,
-        quick_mode=False,
+        analysis_mode="full",
         generate_report=generate_report,
         predictions_path=predictions_path,
         eval_summary_path=eval_summary_path,

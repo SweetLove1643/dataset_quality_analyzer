@@ -197,6 +197,9 @@ def save_run_artifacts(
     model_audit_summary: dict[str, Any] | None = None,
     evaluation_evidence: dict[str, Any] | None = None,
     hard_examples_summary: dict[str, Any] | None = None,
+    analysis_mode: str = "full",
+    training_readiness: dict[str, Any] | None = None,
+    split_report: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Persist all run artifacts cleanly inside `run_dir`."""
     save_config(config, run_dir / "config.resolved.yaml")
@@ -461,6 +464,12 @@ def save_run_artifacts(
     if hard_examples_summary is not None:
         with open(run_dir / "hard_examples.json", "w", encoding="utf-8") as fh:
             json.dump(hard_examples_summary, fh, indent=2)
+    if training_readiness is not None:
+        with open(run_dir / "training_readiness.json", "w", encoding="utf-8") as fh:
+            json.dump(training_readiness, fh, indent=2)
+    if split_report is not None:
+        with open(run_dir / "split_report.json", "w", encoding="utf-8") as fh:
+            json.dump(split_report, fh, indent=2)
 
     # 4. Findings counts and summary.json
     sev_counts: dict[str, int] = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
@@ -480,6 +489,7 @@ def save_run_artifacts(
         "created_at_utc": manifest.created_at_utc,
         "tool_version": manifest.tool_version,
         "command": manifest.command,
+        "analysis_mode": analysis_mode,
         "dataset_root": manifest.dataset_root,
         "workspace_dir": manifest.workspace_dir,
         "dataset_fingerprint": manifest.dataset_fingerprint,
@@ -513,6 +523,8 @@ def save_run_artifacts(
         "model_audit": model_audit_summary,
         "evaluation_evidence": evaluation_evidence,
         "hard_examples": hard_examples_summary,
+        "training_readiness": training_readiness,
+        "split_report": split_report,
         "quality_dimensions": [q.model_dump(mode="json") for q in quality_dimensions],
         "recommendations": [r.model_dump(mode="json") for r in recommendations],
         "modules": [m.model_dump(mode="json") for m in manifest.modules],

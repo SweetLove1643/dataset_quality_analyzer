@@ -68,8 +68,8 @@
       border: 1px solid transparent;
       border-bottom: none;
       background: transparent;
-      padding: 8px 13px;
-      font-size: 0.84rem;
+      padding: 8px 12px;
+      font-size: 0.83rem;
       font-weight: 600;
       color: var(--muted);
       cursor: pointer;
@@ -81,7 +81,7 @@
       border-color: var(--border);
       border-bottom: 2px solid var(--bg);
     }
-    main { max-width: 1400px; margin: 0 auto; padding: 20px 26px 48px; }
+    main { max-width: 1420px; margin: 0 auto; padding: 20px 26px 48px; }
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
     .banner {
@@ -94,6 +94,8 @@
       color: #1e3a8a;
     }
     .banner.warn { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+    .banner.danger { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
+    .banner.ok { background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }
     .grid-kpi {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
@@ -130,6 +132,19 @@
     .dim-card .dim-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .dim-card .dim-title { font-weight: 650; font-size: 0.92rem; }
     .dim-card p { margin: 6px 0; font-size: 0.84rem; color: var(--muted); }
+    .model-card {
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      background: #fcfdff;
+    }
+    .model-card.tier-primary { border-left-color: #059669; background: #f0fdf4; }
+    .model-card.tier-recommended { border-left-color: #2563eb; }
+    .model-card.tier-alternative { border-left-color: #0d9488; }
+    .model-card.tier-baseline { border-left-color: #64748b; }
+    .model-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
     .pill {
       display: inline-block;
       border-radius: 999px;
@@ -138,10 +153,10 @@
       font-weight: 600;
       text-transform: uppercase;
     }
-    .sev-critical { background: #fee2e2; color: #991b1b; }
+    .sev-critical, .prio-must { background: #fee2e2; color: #991b1b; }
     .sev-high { background: #ffedd5; color: #9a3412; }
-    .sev-medium { background: #fef3c7; color: #92400e; }
-    .sev-low { background: #dbeafe; color: #1e40af; }
+    .sev-medium, .prio-should { background: #fef3c7; color: #92400e; }
+    .sev-low, .prio-tip { background: #dbeafe; color: #1e40af; }
     .sev-info { background: #f1f5f9; color: #475569; }
     .info-chip {
       display: inline-block;
@@ -182,10 +197,12 @@
       border-radius: 6px;
       background: #ffffff;
       cursor: pointer;
-      font-size: 0.84rem;
+      font-size: 0.83rem;
       font-weight: 600;
     }
     .btn:hover { background: #f1f5f9; }
+    .btn-primary { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+    .btn-primary:hover { background: #1d4ed8; }
     .rec-card {
       border-left: 4px solid var(--accent);
       background: #f8fafc;
@@ -218,6 +235,8 @@
       overflow-x: auto;
       font-size: 0.8rem;
       line-height: 1.4;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
     .modal-backdrop {
       display: none;
@@ -250,9 +269,10 @@
       <div>
         <h1>{{ t.title }}</h1>
         <div class="meta">
-          Run: <strong>{{ summary.run_id }}</strong> |
-          Dataset: <strong>{{ summary.dataset_root }}</strong> |
-          Format: <strong>{{ dm.detected_format }}</strong> (conf={{ dm.confidence }}) |
+          {{ t.header_run }}: <strong>{{ summary.run_id }}</strong> |
+          {{ t.header_dataset }}: <strong>{{ summary.dataset_root }}</strong> |
+          {{ t.header_format }}: <strong>{{ dm.detected_format }}</strong> (conf={{ dm.confidence }}) |
+          {{ t.header_mode }}: <strong>{{ summary.get('analysis_mode', tr.analysis_mode) }}</strong> |
           {{ summary.created_at_utc }}
         </div>
       </div>
@@ -262,6 +282,7 @@
 
   <nav class="tabs" role="tablist">
     <button type="button" class="tab-btn active" data-tab="overview">{{ t.tab_overview }}</button>
+    <button type="button" class="tab-btn" data-tab="training">{{ t.tab_training }} ({{ tr.quality_score_pct }}%)</button>
     <button type="button" class="tab-btn" data-tab="structure">{{ t.tab_structure }}</button>
     <button type="button" class="tab-btn" data-tab="composition">{{ t.tab_composition }}</button>
     <button type="button" class="tab-btn" data-tab="dups_geom">{{ t.tab_dups_geom }}</button>
@@ -284,30 +305,38 @@
       {% endif %}
 
       <div class="grid-kpi">
+        <div class="kpi" style="border-left: 4px solid {{ tr.verdict_color }};">
+          <div class="label">{{ t.kpi_quality }}</div>
+          <div class="value" style="color: {{ tr.verdict_color }};">{{ tr.quality_score_pct }}% ({{ tr.grade }})</div>
+          <div class="sub">{{ tr.verdict_vi if lang == 'vi' else tr.verdict_en }}</div>
+          <div style="margin-top:8px;">
+            <button type="button" class="btn btn-primary jump-tab" data-target="training">{{ t.kpi_quality_btn }}</button>
+          </div>
+        </div>
         <div class="kpi">
           <div class="label">{{ t.kpi_images }}</div>
           <div class="value">{{ totals.total_images }}</div>
-          <div class="sub">{{ totals.readable_images }} readable ({{ totals.readable_images_pct }}%)</div>
+          <div class="sub">{{ t.kpi_readable_fmt.format(n=totals.readable_images, pct=totals.readable_images_pct) }}</div>
         </div>
         <div class="kpi">
           <div class="label">{{ t.kpi_objects }}</div>
           <div class="value">{{ totals.total_objects }}</div>
-          <div class="sub">{{ totals.annotated_images }} images with objects</div>
+          <div class="sub">{{ t.kpi_annotated_fmt.format(n=totals.annotated_images) }}</div>
         </div>
         <div class="kpi">
           <div class="label">{{ t.kpi_classes }}</div>
           <div class="value">{{ totals.num_classes }}</div>
-          <div class="sub">Source groups: {{ totals.num_source_groups }}</div>
+          <div class="sub">{{ t.kpi_sources_fmt.format(n=totals.num_source_groups) }}</div>
         </div>
         <div class="kpi">
           <div class="label">{{ t.kpi_pairs }}</div>
           <div class="value">{{ dm.pairing.matched_pairs }}</div>
-          <div class="sub">{{ dm.pairing.images_without_annotation }} no-ann / {{ dm.pairing.annotations_without_image }} orphan</div>
+          <div class="sub">{{ t.kpi_unmatched_fmt.format(no_ann=dm.pairing.images_without_annotation, orphan=dm.pairing.annotations_without_image) }}</div>
         </div>
         <div class="kpi">
           <div class="label">{{ t.kpi_verified }}</div>
           <div class="value">{{ summary.findings_summary.by_info_category.get('verified_structural_issue', 0) }}</div>
-          <div class="sub">Critical: {{ sev.critical }} | High: {{ sev.high }}</div>
+          <div class="sub">{{ t.kpi_crit_high_fmt.format(c=sev.critical, h=sev.high) }}</div>
         </div>
       </div>
 
@@ -318,18 +347,20 @@
         </div>
         <div class="card">
           <h2>{{ t.modules_status }}</h2>
-          <table>
-            <thead><tr><th>{{ t.col_module }}</th><th>{{ t.col_status }}</th><th>{{ t.col_note }}</th></tr></thead>
-            <tbody>
-              {% for m in summary.modules %}
-              <tr>
-                <td><strong>{{ m.name }}</strong></td>
-                <td><span class="info-chip">{{ m.status }}</span></td>
-                <td>{{ m.reason }}</td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+          <div class="table-wrap" style="max-height: 290px;">
+            <table>
+              <thead><tr><th>{{ t.col_module }}</th><th>{{ t.col_status }}</th><th>{{ t.col_note }}</th></tr></thead>
+              <tbody>
+                {% for m in summary.modules %}
+                <tr>
+                  <td><strong>{{ m.name }}</strong></td>
+                  <td><span class="info-chip">{{ m.get('status_label', m.status) }}</span></td>
+                  <td>{{ m.reason }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -340,14 +371,14 @@
           <div class="dim-card">
             <div class="dim-head">
               <span class="dim-title">{{ dim.title }}</span>
-              <span class="info-chip">{{ dim.status }}</span>
+              <span class="info-chip">{{ dim.get('status_label', dim.status) }}</span>
             </div>
             <p><strong>{{ dim.label }}</strong></p>
             <p>{{ dim.summary }}</p>
             {% if dim.numerator is not none and dim.denominator is not none %}
-            <p>Ratio: <strong>{{ dim.numerator }} / {{ dim.denominator }}</strong> ({{ (dim.ratio * 100) | round(2) }}%)</p>
+            <p>{{ t.dim_ratio }}: <strong>{{ dim.numerator }} / {{ dim.denominator }}</strong> ({{ (dim.ratio * 100) | round(2) }}%)</p>
             {% endif %}
-            <p><em>Limitations:</em> {{ dim.limitations }}</p>
+            <p><em>{{ t.dim_limits }}:</em> {{ dim.limitations }}</p>
           </div>
           {% endfor %}
         </div>
@@ -369,31 +400,190 @@
       </div>
     </section>
 
+    <!-- TRAINING READINESS & MODEL ADVISOR -->
+    <section id="tab-training" class="tab-panel">
+      <div class="card">
+        <h2>{{ t.tr_gauge_title }}</h2>
+        <div class="grid-2" style="align-items: center;">
+          <div>
+            {{ charts.readiness_gauge_svg | safe }}
+          </div>
+          <div>
+            <div class="banner {% if tr.verdict == 'blocked' %}danger{% elif tr.verdict == 'ready' %}ok{% else %}warn{% endif %}" style="margin-bottom:10px;">
+              <strong>{{ t.tr_verdict_label }}:</strong> {{ tr.verdict_vi if lang == 'vi' else tr.verdict_en }}<br/>
+              {{ tr.summary_vi if lang == 'vi' else tr.summary_en }}
+            </div>
+            <table>
+              <tbody>
+                <tr><th>{{ t.tr_task_label }}</th><td><strong>{{ tr.task_label_vi if lang == 'vi' else tr.task_label_en }}</strong></td></tr>
+                <tr><th>{{ t.tr_mode_label }}</th><td><code>{{ tr.analysis_mode }}</code></td></tr>
+                <tr><th>Trainable (can_train)</th><td><strong>{{ 'Có (Kèm điều kiện kiểm tra)' if (lang == 'vi' and tr.can_train) else ('Không nên — cần sửa trước' if lang == 'vi' else tr.can_train) }}</strong></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div style="font-size:0.84rem; color: var(--muted);">{{ tr.disclaimer_vi if lang == 'vi' else tr.disclaimer_en }}</div>
+      </div>
+
+      <div class="card">
+        <h2>{{ t.tr_profile_title }}</h2>
+        <div class="grid-kpi" style="margin-bottom:0;">
+          <div class="kpi">
+            <div class="label">Annotated Images / Objects</div>
+            <div class="value">{{ tr.dataset_profile.annotated_images }}</div>
+            <div class="sub">{{ tr.dataset_profile.total_objects }} objects | empty={{ tr.dataset_profile.empty_images }}</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Resolution (Median)</div>
+            <div class="value">{{ tr.dataset_profile.top_resolution or '-' }}</div>
+            <div class="sub">{{ tr.dataset_profile.median_width or '?' }} x {{ tr.dataset_profile.median_height or '?' }} px</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Object Size Mix</div>
+            <div class="value">{{ tr.dataset_profile.small_obj_pct }}% small</div>
+            <div class="sub">med={{ tr.dataset_profile.medium_obj_pct }}% | large={{ tr.dataset_profile.large_obj_pct }}%</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Density (Obj / Image)</div>
+            <div class="value">{{ tr.dataset_profile.mean_objects_per_image }}</div>
+            <div class="sub">p95={{ tr.dataset_profile.p95_objects_per_image }} | max={{ tr.dataset_profile.max_objects_per_image }}</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Class Balance</div>
+            <div class="value">{{ tr.dataset_profile.class_imbalance_ratio or '-' }}x</div>
+            <div class="sub">min={{ tr.dataset_profile.min_class_count }} / max={{ tr.dataset_profile.max_class_count }}</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Near-Dup / Video Burst</div>
+            <div class="value">{{ tr.dataset_profile.burst_pct }}%</div>
+            <div class="sub">pHash near-dup: {{ tr.dataset_profile.phash_dup_pct }}%</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>{{ t.tr_breakdown_title }}</h2>
+        {{ charts.readiness_breakdown_svg | safe }}
+        <table style="margin-top:12px;">
+          <thead>
+            <tr><th>{{ t.tr_component }}</th><th>{{ t.tr_weight }}</th><th>{{ t.tr_score }}</th><th>{{ t.col_note }}</th></tr>
+          </thead>
+          <tbody>
+            {% for comp in tr.components %}
+            <tr>
+              <td><strong>{{ comp.title_vi if lang == 'vi' else comp.title_en }}</strong></td>
+              <td>{{ (comp.weight_effective * 100) | round(1) }}%</td>
+              <td><strong>{{ comp.score_pct ~ '%' if comp.score_pct is not none else '-' }}</strong></td>
+              <td>{{ comp.note_vi if lang == 'vi' else comp.note_en }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if tr.checklist %}
+      <div class="card">
+        <h2>{{ t.tr_checklist_title }}</h2>
+        <table>
+          <thead><tr><th>{{ t.tr_priority }}</th><th>{{ t.col_module }}</th><th>{{ t.col_note }}</th><th>Metric</th></tr></thead>
+          <tbody>
+            {% for chk in tr.checklist %}
+            <tr>
+              <td><span class="pill prio-{{ chk.priority }}">{{ chk.priority }}</span></td>
+              <td><strong>{{ chk.title_vi if lang == 'vi' else chk.title_en }}</strong></td>
+              <td>{{ chk.detail_vi if lang == 'vi' else chk.detail_en }}</td>
+              <td><code>{{ chk.metric }}</code></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+
+      <div class="card">
+        <h2>{{ t.tr_models_title }}</h2>
+        {% if tr.model_recommendations %}
+        {% for m in tr.model_recommendations %}
+        <div class="model-card tier-{{ m.fit_tier }}">
+          <div class="model-head">
+            <strong style="font-size:1rem;">{{ m.name }}</strong>
+            <div>
+              <span class="info-chip">{{ m.family }}</span>
+              <span class="pill {% if m.fit_tier == 'primary' %}sev-low{% elif m.fit_tier == 'recommended' %}sev-medium{% else %}sev-info{% endif %}">
+                {{ m.tag_vi if lang == 'vi' else m.tag_en }}
+              </span>
+            </div>
+          </div>
+          <p style="margin:6px 0 10px; font-size:0.88rem;">{{ m.reason_vi if lang == 'vi' else m.reason_en }}</p>
+          <table>
+            <tbody>
+              <tr><th style="width:240px;">{{ t.tr_hp_imgsz }}</th><td><code>{{ m.hyperparams.imgsz }}</code></td></tr>
+              <tr><th>{{ t.tr_hp_batch }}</th><td>8GB: <code>{{ m.hyperparams.batch_size_8gb }}</code> | 16GB: <code>{{ m.hyperparams.batch_size_16gb }}</code> | 24GB+: <code>{{ m.hyperparams.batch_size_24gb }}</code></td></tr>
+              <tr><th>{{ t.tr_hp_epochs }}</th><td>epochs=<code>{{ m.hyperparams.epochs }}</code>, patience=<code>{{ m.hyperparams.patience }}</code></td></tr>
+              <tr><th>{{ t.tr_hp_optim }}</th><td><code>{{ m.hyperparams.optimizer }}</code> | lr=<code>{{ m.hyperparams.lr0 }}</code> | weight_decay=<code>{{ m.hyperparams.weight_decay }}</code></td></tr>
+              <tr><th>{{ t.tr_hp_aug }}</th><td><code>{{ m.hyperparams.augmentation }}</code></td></tr>
+              <tr><th>{{ t.tr_hp_pretrain }}</th><td>{{ m.hyperparams.pretrained_and_freeze }}</td></tr>
+              <tr><th>{{ t.tr_hp_vram }}</th><td>{{ m.hyperparams.precision }} | VRAM: <strong>{{ m.hyperparams.estimated_vram_gb }}</strong></td></tr>
+              <tr><th>{{ t.tr_hp_metric }}</th><td>{{ m.hyperparams.eval_metric }}</td></tr>
+              <tr><th>{{ t.col_note }}</th><td>{{ m.hyperparams.notes_vi if lang == 'vi' else m.hyperparams.notes_en }}</td></tr>
+            </tbody>
+          </table>
+          <div style="margin-top:8px; font-size:0.8rem; font-weight:600; color:var(--muted);">{{ t.tr_starter_cmd }}:</div>
+          <pre class="code-block" style="margin:4px 0 0;">{{ m.starter_cmd }}</pre>
+        </div>
+        {% endfor %}
+        {% else %}
+        <p>{{ t.not_run_msg }}</p>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <h2>{{ t.tr_hardware_title }}</h2>
+        <div class="grid-2" style="margin-bottom:0;">
+          <div class="rec-card" style="border-left-color:#64748b;">
+            <strong>{{ t.tr_cpu_title }}</strong>
+            <p style="margin:6px 0 0;">{{ tr.hardware_advice.cpu_only_note_vi if lang == 'vi' else tr.hardware_advice.cpu_only_note_en }}</p>
+          </div>
+          <div class="rec-card" style="border-left-color:#059669;">
+            <strong>{{ t.tr_cuda_title }}</strong>
+            <p style="margin:6px 0 0;">{{ tr.hardware_advice.gpu_cuda_note_vi if lang == 'vi' else tr.hardware_advice.gpu_cuda_note_en }}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- STRUCTURE -->
     <section id="tab-structure" class="tab-panel">
       <div class="card">
         <h2>{{ t.sec_pairing }}</h2>
         <table>
           <tbody>
-            <tr><th>Format / Support</th><td>{{ dm.detected_format }} ({{ dm.support_level }}, confidence={{ dm.confidence }})</td></tr>
-            <tr><th>Layout Type</th><td>{{ dm.layout_type }} ({{ dm.nested_directories | length }} nested directories)</td></tr>
-            <tr><th>Pairing Mode</th><td>{{ dm.pairing.pairing_mode }}</td></tr>
-            <tr><th>Paired / Unmatched Images / Orphan Annotations / Ambiguous</th>
+            <tr><th>{{ t.lbl_format_support }}</th><td>{{ dm.detected_format }} ({{ dm.support_level }}, confidence={{ dm.confidence }})</td></tr>
+            <tr><th>{{ t.lbl_layout }}</th><td>{{ dm.layout_type }} ({{ dm.nested_directories | length }} subdirs)</td></tr>
+            <tr><th>{{ t.lbl_pairing_mode }}</th><td>{{ dm.pairing.pairing_mode }}</td></tr>
+            <tr><th>{{ t.lbl_pairing_counts }}</th>
               <td>{{ dm.pairing.matched_pairs }} / {{ dm.pairing.images_without_annotation }} / {{ dm.pairing.annotations_without_image }} / {{ dm.pairing.ambiguous_pairs }}</td></tr>
-            <tr><th>Source Groups Detected</th><td>{{ dm.source_groups | join(', ') }}</td></tr>
-            <tr><th>Split Status</th><td>{{ dm.split_status }} {% if dm.split_warnings %}({{ dm.split_warnings | join('; ') }}){% endif %}</td></tr>
-            <tr><th>Unsupported Annotation Types</th><td>{{ dm.unsupported_annotation_types | join(', ') if dm.unsupported_annotation_types else 'None' }}</td></tr>
-            <tr><th>Parser Assumptions</th><td><ul>{% for a in dm.assumptions %}<li>{{ a }}</li>{% endfor %}</ul></td></tr>
+            <tr><th>{{ t.lbl_source_groups }}</th><td>{{ dm.source_groups | join(', ') }}</td></tr>
+            <tr><th>{{ t.lbl_split_status }}</th><td>{{ dm.split_status }} {% if dm.split_warnings %}({{ dm.split_warnings | join('; ') }}){% endif %}</td></tr>
+            <tr><th>{{ t.lbl_unsupported_types }}</th><td>{{ dm.unsupported_annotation_types | join(', ') if dm.unsupported_annotation_types else t.lbl_none }}</td></tr>
+            <tr><th>{{ t.lbl_assumptions }}</th><td><ul>{% for a in dm.assumptions %}<li>{{ a }}</li>{% endfor %}</ul></td></tr>
           </tbody>
         </table>
       </div>
+
+      {% if split_report %}
+      <div class="card">
+        <h2>{{ t.sec_split_report }}</h2>
+        <pre class="code-block">{{ split_report | tojson(indent=2) }}</pre>
+      </div>
+      {% endif %}
 
       {% if dm.diagnostics %}
       <div class="card">
         <h2>{{ t.sec_diagnostics }} ({{ dm.diagnostics | length }})</h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Code</th><th>Severity</th><th>File</th><th>Line</th><th>Message</th></tr></thead>
+            <thead><tr><th>{{ t.col_code }}</th><th>{{ t.col_sev }}</th><th>{{ t.col_file }}</th><th>{{ t.col_line }}</th><th>{{ t.col_msg }}</th></tr></thead>
             <tbody>
               {% for d in dm.diagnostics[:200] %}
               <tr>
@@ -424,9 +614,9 @@
           <table>
             <thead>
               <tr>
-                <th>Class</th><th>Objects</th><th>Obj %</th><th>Images</th><th>Img %</th>
-                <th>Mean Obj/Img</th><th>Small</th><th>Medium</th><th>Large</th>
-                <th>Median Area (px&sup2;)</th><th>Median Aspect</th>
+                <th>{{ t.col_class }}</th><th>{{ t.col_objects }}</th><th>{{ t.col_obj_pct }}</th><th>{{ t.col_images }}</th><th>{{ t.col_img_pct }}</th>
+                <th>{{ t.col_mean_obj }}</th><th>{{ t.col_small }}</th><th>{{ t.col_medium }}</th><th>{{ t.col_large }}</th>
+                <th>{{ t.col_med_area }}</th><th>{{ t.col_med_ar }}</th>
               </tr>
             </thead>
             <tbody>
@@ -485,21 +675,27 @@
         {% if summary.duplicates %}
         <table>
           <tbody>
-            <tr><th>Exact Duplicate Groups (SHA-256)</th><td>{{ summary.duplicates.exact_duplicate_groups | default(0) }}</td></tr>
-            <tr><th>Perceptual Near-Duplicate Groups (pHash/dHash)</th><td>{{ summary.duplicates.perceptual_duplicate_groups | default(0) }}</td></tr>
-            <tr><th>Embedding Near-Duplicate Pairs</th><td>{{ summary.duplicates.embedding_near_duplicate_pairs | default(0) }}</td></tr>
-            <tr><th>Sequential Burst Groups</th><td>{{ summary.duplicates.burst_groups | default(0) }}</td></tr>
-            <tr><th>Cross-Split Leakage Groups</th><td>{{ summary.duplicates.cross_split_leakage_groups | default(0) }}</td></tr>
+            <tr><th>{{ t.lbl_exact_dup }}</th><td>{{ summary.duplicates.get('exact_duplicate_groups', 0) }} ({{ summary.duplicates.get('exact_duplicate_images', 0) }} ảnh)</td></tr>
+            <tr><th>{{ t.lbl_phash_dup }}</th><td>{{ summary.duplicates.get('phash_near_duplicate_groups', 0) }} ({{ summary.duplicates.get('phash_near_duplicate_images', 0) }} ảnh)</td></tr>
+            <tr><th>{{ t.lbl_dhash_dup }}</th><td>{{ summary.duplicates.get('dhash_near_duplicate_groups', 0) }} ({{ summary.duplicates.get('dhash_near_duplicate_images', 0) }} ảnh)</td></tr>
+            <tr><th>{{ t.lbl_emb_dup }}</th><td>{{ summary.duplicates.get('embedding_near_duplicate_groups', 0) }}</td></tr>
+            <tr><th>{{ t.lbl_burst_dup }}</th><td>{{ summary.duplicates.get('burst_sequence_groups', 0) }} ({{ summary.duplicates.get('burst_sequence_images', 0) }} ảnh)</td></tr>
+            <tr><th>{{ t.lbl_leak_dup }}</th><td>{{ summary.duplicates.get('split_leakage_groups', 0) }}</td></tr>
           </tbody>
         </table>
-        {% if duplicate_groups.get('exact_groups') %}
-        <h3>Sample Exact Duplicate Groups</h3>
+        {% if duplicate_groups.get('groups') %}
+        <h3>{{ t.sec_dup_groups }}</h3>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Group ID</th><th>Count</th><th>Paths</th></tr></thead>
+            <thead><tr><th>Group ID</th><th>Method</th><th>Members</th><th>Sample Images</th></tr></thead>
             <tbody>
-              {% for g in duplicate_groups.get('exact_groups', [])[:30] %}
-              <tr><td><code>{{ g.group_id }}</code></td><td>{{ g.count }}</td><td>{{ g.paths | join(', ') }}</td></tr>
+              {% for g in duplicate_groups.get('groups', [])[:25] %}
+              <tr>
+                <td><code>{{ g.group_id }}</code></td>
+                <td><code>{{ g.method }}</code> ({{ g.threshold }})</td>
+                <td>{{ g.member_count }}</td>
+                <td>{{ g.members[:6] | map(attribute='relative_path') | join(', ') }}{% if g.members | length > 6 %} ...{% endif %}</td>
+              </tr>
               {% endfor %}
             </tbody>
           </table>
@@ -515,23 +711,39 @@
         {% if summary.geometry %}
         <table>
           <tbody>
-            <tr><th>Total BBoxes Checked</th><td>{{ summary.geometry.total_boxes_checked | default(0) }}</td></tr>
-            <tr><th>Border Clipped</th><td>{{ summary.geometry.total_border_clipped | default(0) }}</td></tr>
-            <tr><th>High Overlap Pairs</th><td>{{ summary.geometry.high_overlap_pairs | default(0) }}</td></tr>
-            <tr><th>Candidate Counts</th><td><code>{{ summary.geometry.candidate_counts }}</code></td></tr>
+            <tr><th>{{ t.lbl_boxes_checked }}</th><td>{{ summary.geometry.get('valid_boxes_analyzed', 0) }}</td></tr>
+            <tr><th>{{ t.lbl_border_clipped }}</th><td>{{ summary.geometry.get('total_border_clipped', 0) }} ({{ summary.geometry.get('border_clipped_pct', 0) }}%)</td></tr>
+            <tr><th>{{ t.lbl_geom_cands }}</th><td><code>{{ summary.geometry.get('candidate_counts', {}) }}</code></td></tr>
           </tbody>
         </table>
+        {% if summary.geometry.get('per_class') %}
+        <h3>{{ t.sec_geom_class }}</h3>
+        <table>
+          <thead><tr><th>Class</th><th>Valid Boxes</th><th>Border Clipped</th><th>Median AR</th><th>Median Rel Area</th></tr></thead>
+          <tbody>
+            {% for row in summary.geometry.get('per_class', []) %}
+            <tr>
+              <td><strong>{{ row.class_name }}</strong></td>
+              <td>{{ row.valid_box_count }}</td>
+              <td>{{ row.border_clipped_count }} ({{ row.border_clipped_pct }}%)</td>
+              <td>{{ row.median_aspect_ratio }}</td>
+              <td>{{ row.relative_area_summary.median }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endif %}
         {% else %}
         <p>{{ t.not_run_msg }}</p>
         {% endif %}
 
         {% if summary.segmentation %}
-        <h3>Module H — Segmentation</h3>
+        <h3>{{ t.sec_seg_title }}</h3>
         <pre class="code-block">{{ summary.segmentation | tojson(indent=2) }}</pre>
         {% endif %}
 
         {% if overlays %}
-        <h3>Segmentation Overlay Samples ({{ overlays | length }})</h3>
+        <h3>{{ t.sec_overlays }} ({{ overlays | length }})</h3>
         <div class="crop-grid">
           {% for iid, rel in overlays.items() %}
           {% if loop.index <= 24 %}
@@ -554,26 +766,32 @@
         <div class="banner">
           Encoder: <strong>{{ summary.embeddings.encoder.name }}</strong> (rev={{ summary.embeddings.encoder.revision }},
           dim={{ summary.embeddings.encoder.embedding_dim }}, device={{ summary.embeddings.encoder.device }}).
-          Cảnh báo: điểm bất thường về mặt thị giác chỉ là tín hiệu tham khảo để con người kiểm tra (heuristic review candidate), không phải kết luận gán nhãn sai.
+          {{ t.emb_disclaimer }}
         </div>
         <table>
           <tbody>
-            <tr><th>Images Embedded</th><td>{{ summary.embeddings.images_embedded }}</td></tr>
-            <tr><th>Objects Embedded</th><td>{{ summary.embeddings.objects_embedded }}</td></tr>
-            <tr><th>Cache Hits / Misses</th><td>{{ summary.embeddings.cache_hits }} / {{ summary.embeddings.cache_misses }}</td></tr>
-            <tr><th>Class Visual Outliers (Module E)</th><td>{{ (summary.clustering or {}).get('visual_outlier_count', 0) }}</td></tr>
-            <tr><th>Cross-Class Consistency Candidates (Module F)</th><td>{{ (summary.cross_class or {}).get('consistency_candidate_count', 0) }}</td></tr>
+            <tr><th>{{ t.lbl_img_emb }}</th><td>{{ summary.embeddings.images_embedded }}</td></tr>
+            <tr><th>{{ t.lbl_obj_emb }}</th><td>{{ summary.embeddings.objects_embedded }} (skipped={{ summary.embeddings.get('skipped_objects', 0) }})</td></tr>
+            <tr><th>{{ t.lbl_cache }}</th><td>{{ summary.embeddings.cache_hits }} / {{ summary.embeddings.cache_misses }}</td></tr>
+            <tr><th>{{ t.lbl_clus_cands }}</th><td><code>{{ (summary.clustering or {}).get('candidate_counts', {}) }}</code></td></tr>
+            <tr><th>{{ t.lbl_cross_cand }}</th><td>{{ (summary.cross_class or {}).get('possible_class_inconsistency_candidates', 0) }}</td></tr>
           </tbody>
         </table>
 
-        {% if cross_class_data.get('top_confused_pairs') %}
-        <h3>Cross-Class Nearest-Neighbor Pairs (Embedding Similarity Signal)</h3>
+        {% if cross_class_data.get('top_similar_class_pairs') %}
+        <h3>{{ t.sec_cross_pairs }}</h3>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Class A</th><th>Class B</th><th>Pair Count</th><th>Mean Similarity</th></tr></thead>
+            <thead><tr><th>Class A</th><th>Class B</th><th>Centroid Cosine Sim</th><th>A&rarr;B kNN</th><th>B&rarr;A kNN</th></tr></thead>
             <tbody>
-              {% for p in cross_class_data.get('top_confused_pairs', [])[:25] %}
-              <tr><td>{{ p.class_a }}</td><td>{{ p.class_b }}</td><td>{{ p.count }}</td><td>{{ p.mean_similarity }}</td></tr>
+              {% for p in cross_class_data.get('top_similar_class_pairs', [])[:25] %}
+              <tr>
+                <td>{{ p.class_a }}</td>
+                <td>{{ p.class_b }}</td>
+                <td>{{ p.centroid_cosine_similarity }}</td>
+                <td>{{ p.a_to_b_neighbor_fraction }}</td>
+                <td>{{ p.b_to_a_neighbor_fraction }}</td>
+              </tr>
               {% endfor %}
             </tbody>
           </table>
@@ -581,7 +799,7 @@
         {% endif %}
 
         {% if crop_thumbnails %}
-        <h3>Candidate Outlier Crops ({{ crop_thumbnails | length }})</h3>
+        <h3>{{ t.sec_crop_gallery }} ({{ crop_thumbnails | length }})</h3>
         <div class="crop-grid">
           {% for oid, rel in crop_thumbnails.items() %}
           {% if loop.index <= 30 %}
@@ -604,21 +822,22 @@
       <div class="card">
         <h2>{{ t.sec_cov }}</h2>
         {% if summary.coverage %}
+        {% set vqd = summary.coverage.get('visual_quality_distributions', {}) %}
         <table>
           <tbody>
-            <tr><th>Brightness Buckets</th><td><code>{{ summary.coverage.brightness_buckets }}</code></td></tr>
-            <tr><th>Contrast Buckets</th><td><code>{{ summary.coverage.contrast_buckets }}</code></td></tr>
-            <tr><th>Blur Buckets</th><td><code>{{ summary.coverage.blur_buckets }}</code></td></tr>
-            <tr><th>Crowding Buckets</th><td><code>{{ summary.coverage.crowding_buckets }}</code></td></tr>
-            <tr><th>Missing Combinations</th><td>{{ summary.coverage.missing_combinations | length }}</td></tr>
-            <tr><th>Underrepresented Combinations</th><td>{{ summary.coverage.underrepresented_combinations | length }}</td></tr>
+            <tr><th>{{ t.lbl_bright_b }}</th><td><code>{{ vqd.get('brightness_buckets', {}) }}</code></td></tr>
+            <tr><th>{{ t.lbl_contrast_b }}</th><td><code>{{ vqd.get('contrast_buckets', {}) }}</code></td></tr>
+            <tr><th>{{ t.lbl_blur_b }}</th><td><code>{{ vqd.get('blur_buckets', {}) }}</code></td></tr>
+            <tr><th>{{ t.lbl_crowd_b }}</th><td><code>{{ vqd.get('crowding_buckets', {}) }}</code></td></tr>
+            <tr><th>{{ t.lbl_miss_combo }}</th><td>{{ summary.coverage.missing_combinations | length }}</td></tr>
+            <tr><th>{{ t.lbl_under_combo }}</th><td>{{ summary.coverage.underrepresented_combinations | length }}</td></tr>
           </tbody>
         </table>
-        {% if summary.coverage.missing_combinations %}
-        <h3>Missing / Underrepresented Slices (Sample)</h3>
+        {% if summary.coverage.missing_combinations or summary.coverage.underrepresented_combinations %}
+        <h3>{{ t.sec_miss_table }}</h3>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Dimension</th><th>Class</th><th>Slice Value</th><th>Count</th></tr></thead>
+            <thead><tr><th>Dimension</th><th>Class</th><th>Slice</th><th>Count</th></tr></thead>
             <tbody>
               {% for item in (summary.coverage.missing_combinations + summary.coverage.underrepresented_combinations)[:40] %}
               <tr>
@@ -642,12 +861,31 @@
         {% if summary.domain %}
         <table>
           <tbody>
-            <tr><th>Source Groups</th><td>{{ summary.domain.num_source_groups }}</td></tr>
-            <tr><th>Confounded Classes (&gt;=85% one source)</th><td>{{ summary.domain.class_source_confounding | length }}</td></tr>
-            <tr><th>Source Predictability Diagnostic</th><td><code>{{ summary.domain.source_predictability }}</code></td></tr>
-            <tr><th>Policy Consistency Candidates (Module K)</th><td>{{ (summary.policy_consistency or {}).get('candidate_findings_count', 0) }}</td></tr>
+            <tr><th>{{ t.lbl_src_cnt }}</th><td>{{ summary.domain.get('num_source_groups', 0) }}</td></tr>
+            <tr><th>{{ t.lbl_confound }}</th><td>{{ summary.domain.get('class_source_confounding', []) | length }}</td></tr>
+            <tr><th>{{ t.lbl_src_pred }}</th><td><code>{{ summary.domain.get('source_predictability_diagnostic', {}) }}</code></td></tr>
+            <tr><th>{{ t.lbl_policy_cnt }}</th><td>{{ (summary.policy_consistency or {}).get('candidate_findings_count', 0) }}</td></tr>
           </tbody>
         </table>
+        {% if summary.domain.get('source_profiles') %}
+        <h3>{{ t.sec_src_profiles }}</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Source Group</th><th>Images</th><th>Objects</th><th>Mean Obj/Img</th><th>Classes</th></tr></thead>
+            <tbody>
+              {% for sp in summary.domain.get('source_profiles', []) %}
+              <tr>
+                <td><strong>{{ sp.source_group }}</strong></td>
+                <td>{{ sp.image_count }}</td>
+                <td>{{ sp.object_count }}</td>
+                <td>{{ sp.mean_objects_per_image }}</td>
+                <td><code>{{ sp.class_counts }}</code></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
         {% else %}
         <p>{{ t.not_run_msg }}</p>
         {% endif %}
@@ -690,8 +928,8 @@
           <table>
             <thead>
               <tr>
-                <th>Severity</th><th>Classification</th><th>Type</th>
-                <th>Image Path</th><th>Class</th><th>Explanation</th>
+                <th>{{ t.col_sev }}</th><th>{{ t.col_info_cat }}</th><th>{{ t.col_type }}</th>
+                <th>{{ t.col_img_path }}</th><th>{{ t.col_class }}</th><th>{{ t.col_explain }}</th>
               </tr>
             </thead>
             <tbody id="findings-tbody"></tbody>
@@ -716,14 +954,14 @@
             <tr><th>Model Identity</th><td>{{ model_audit_data.model.model_name }} (v={{ model_audit_data.model.model_version }}, hash=<code>{{ model_audit_data.model.model_hash[:16] }}</code>)</td></tr>
             <tr><th>Thresholds</th><td>conf &gt;= {{ model_audit_data.thresholds.conf_threshold }}, IoU &gt;= {{ model_audit_data.thresholds.iou_threshold }}</td></tr>
             <tr><th>Counts Summary</th><td><code>{{ model_audit_data.counts }}</code></td></tr>
-            <tr><th>Cleanlab Adapter Status</th><td><code>{{ model_audit_data.cleanlab.status }}</code> (flagged={{ model_audit_data.cleanlab.get('flagged_count', 0) }})</td></tr>
+            <tr><th>Cleanlab Adapter</th><td><code>{{ model_audit_data.cleanlab.get('status_label', model_audit_data.cleanlab.status) }}</code> (flagged={{ model_audit_data.cleanlab.get('flagged_count', 0) }})</td></tr>
           </tbody>
         </table>
         {% if model_audit_data.per_class %}
         <h3>Per-Class Breakdown</h3>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Class</th><th>TP</th><th>FN (Missing Obj)</th><th>FP (Extra GT)</th><th>Wrong Class</th><th>Poor Loc</th><th>Precision Proxy</th><th>Recall Proxy</th></tr></thead>
+            <thead><tr><th>Class</th><th>TP</th><th>FN (Missing)</th><th>FP (Extra)</th><th>Wrong Class</th><th>Poor Loc</th><th>Precision Proxy</th><th>Recall Proxy</th></tr></thead>
             <tbody>
               {% for r in model_audit_data.per_class %}
               <tr>
@@ -759,11 +997,11 @@
         <div class="banner">{{ hard_examples_data.model_failure_note }}</div>
         {% endif %}
         {% for qname, items in hard_examples_data.queues.items() %}
-        <h3>{{ qname }} ({{ items | length }})</h3>
+        <h3>{{ (hard_examples_data.get('queue_titles') or {}).get(qname, qname) }} ({{ items | length }})</h3>
         {% if items %}
         <div class="table-wrap" style="max-height:240px;">
           <table>
-            <thead><tr><th>Rank</th><th>Image Path</th><th>Source</th><th>Score</th><th>Signals</th><th>Reason</th></tr></thead>
+            <thead><tr><th>#</th><th>{{ t.col_img_path }}</th><th>Source</th><th>Score</th><th>Signals</th><th>{{ t.col_explain }}</th></tr></thead>
             <tbody>
               {% for it in items[:25] %}
               <tr>
@@ -779,7 +1017,7 @@
           </table>
         </div>
         {% else %}
-        <p style="color:var(--muted); font-size:0.84rem;">0 items.</p>
+        <p style="color:var(--muted); font-size:0.84rem;">0</p>
         {% endif %}
         {% endfor %}
         {% else %}
@@ -794,14 +1032,14 @@
         <h2>{{ t.sec_manifest }}</h2>
         <table>
           <tbody>
-            <tr><th>Run ID</th><td>{{ manifest.run_id }}</td></tr>
-            <tr><th>Tool / Schema Version</th><td>{{ manifest.tool_version }} / {{ manifest.schema_version }}</td></tr>
-            <tr><th>Dataset Fingerprint</th><td><code>{{ manifest.dataset_fingerprint }}</code></td></tr>
-            <tr><th>Python / Platform</th><td>{{ manifest.python_version }} on {{ manifest.platform }}</td></tr>
-            <tr><th>Compute Device</th><td>{{ manifest.compute_device }}</td></tr>
-            <tr><th>Duration</th><td>{{ manifest.duration_seconds }} s</td></tr>
-            <tr><th>Sampled Run</th><td>{{ manifest.sampled }} ({{ manifest.total_images_processed }} / {{ manifest.total_images_discovered }} images)</td></tr>
-            <tr><th>Parquet Exports</th><td>{{ summary.exports.parquet_note }}</td></tr>
+            <tr><th>{{ t.lbl_run_id }}</th><td>{{ manifest.run_id }}</td></tr>
+            <tr><th>{{ t.lbl_tool_schema }}</th><td>{{ manifest.tool_version }} / {{ manifest.schema_version }}</td></tr>
+            <tr><th>{{ t.lbl_fp }}</th><td><code>{{ manifest.dataset_fingerprint }}</code></td></tr>
+            <tr><th>{{ t.lbl_py_plat }}</th><td>{{ manifest.python_version }} ({{ manifest.platform }})</td></tr>
+            <tr><th>{{ t.lbl_dev }}</th><td>{{ manifest.compute_device }}</td></tr>
+            <tr><th>{{ t.lbl_dur }}</th><td>{{ manifest.duration_seconds }} s</td></tr>
+            <tr><th>{{ t.lbl_sampled }}</th><td>{{ manifest.sampled }} ({{ manifest.total_images_processed }} / {{ manifest.total_images_discovered }})</td></tr>
+            <tr><th>{{ t.lbl_parquet }}</th><td>{{ summary.exports.parquet_note }}</td></tr>
           </tbody>
         </table>
       </div>
@@ -837,13 +1075,20 @@
     let filtered = FINDINGS.slice();
     let page = 0;
 
-    document.querySelectorAll(".tab-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-        document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
-        btn.classList.add("active");
-        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+    function activateTab(tabName) {
+      document.querySelectorAll(".tab-btn").forEach(b => {
+        b.classList.toggle("active", b.dataset.tab === tabName);
       });
+      document.querySelectorAll(".tab-panel").forEach(p => {
+        p.classList.toggle("active", p.id === "tab-" + tabName);
+      });
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+    });
+    document.querySelectorAll(".jump-tab").forEach(btn => {
+      btn.addEventListener("click", () => activateTab(btn.dataset.target));
     });
 
     function esc(val) {
@@ -894,8 +1139,8 @@
 
       tbody.innerHTML = slice.map((f, idx) => `
         <tr class="clickable" data-idx="${page * PAGE_SIZE + idx}">
-          <td><span class="pill sev-${esc(f.severity)}">${esc(f.severity)}</span></td>
-          <td><span class="info-chip info-${esc(f.info_category)}">${esc(f.info_category)}</span></td>
+          <td><span class="pill sev-${esc(f.severity)}">${esc(f.severity_label || f.severity)}</span></td>
+          <td><span class="info-chip info-${esc(f.info_category)}">${esc(f.info_category_label || f.info_category)}</span></td>
           <td><code>${esc(f.type)}</code></td>
           <td>${esc(f.image_path || f.source_file || "-")}</td>
           <td>${esc(f.class_name || "-")}</td>
@@ -909,24 +1154,24 @@
     }
 
     function openModal(f) {
-      document.getElementById("m-title").textContent = `${f.type} (${f.severity})`;
+      document.getElementById("m-title").textContent = `${f.type} (${f.severity_label || f.severity})`;
       const thumb = f.image_id && THUMBNAILS[f.image_id]
         ? `<img class="thumb" src="${esc(THUMBNAILS[f.image_id])}" alt="Thumbnail for ${esc(f.image_path)}" />`
         : "";
       document.getElementById("m-body").innerHTML = `
-        <p><span class="pill sev-${esc(f.severity)}">${esc(f.severity)}</span>
-           <span class="info-chip info-${esc(f.info_category)}">${esc(f.info_category)}</span>
-           Confidence: <strong>${esc(f.confidence)}</strong></p>
+        <p><span class="pill sev-${esc(f.severity)}">${esc(f.severity_label || f.severity)}</span>
+           <span class="info-chip info-${esc(f.info_category)}">${esc(f.info_category_label || f.info_category)}</span>
+           ${esc(I18N.modal_confidence)}: <strong>${esc(f.confidence)}</strong></p>
         ${thumb}
         <table>
           <tbody>
-            <tr><th>Finding ID</th><td><code>${esc(f.finding_id)}</code></td></tr>
-            <tr><th>Image Path</th><td>${esc(f.image_path || "-")}</td></tr>
-            <tr><th>Source File</th><td>${esc(f.source_file || "-")} ${f.source_line ? `(line ${esc(f.source_line)})` : ""}</td></tr>
-            <tr><th>Object ID / Class</th><td>${esc(f.object_id || "-")} / ${esc(f.class_name || "-")}</td></tr>
-            <tr><th>Explanation</th><td>${esc(f.explanation)}</td></tr>
-            <tr><th>Limitations</th><td>${esc(f.limitations || "-")}</td></tr>
-            <tr><th>Recommended Action</th><td>${esc(f.recommended_action)}</td></tr>
+            <tr><th>${esc(I18N.modal_finding_id)}</th><td><code>${esc(f.finding_id)}</code></td></tr>
+            <tr><th>${esc(I18N.col_img_path)}</th><td>${esc(f.image_path || "-")}</td></tr>
+            <tr><th>${esc(I18N.modal_source_file)}</th><td>${esc(f.source_file || "-")} ${f.source_line ? `(line ${esc(f.source_line)})` : ""}</td></tr>
+            <tr><th>${esc(I18N.modal_obj_cls)}</th><td>${esc(f.object_id || "-")} / ${esc(f.class_name || "-")}</td></tr>
+            <tr><th>${esc(I18N.col_explain)}</th><td>${esc(f.explanation)}</td></tr>
+            <tr><th>${esc(I18N.modal_limits)}</th><td>${esc(f.limitations || "-")}</td></tr>
+            <tr><th>${esc(I18N.modal_action)}</th><td>${esc(f.recommended_action)}</td></tr>
           </tbody>
         </table>
         <h3>${esc(I18N.modal_evidence)}</h3>

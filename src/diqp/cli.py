@@ -22,8 +22,11 @@ from diqp.config.models import (
 )
 from diqp.core.orchestrator import (
     FormatSelectionError,
+    RunResult,
+    normalize_analysis_mode,
     run_analyze,
     run_audit_predictions,
+    run_combined_check,
     run_compare,
     run_export_review,
     run_inspect,
@@ -324,13 +327,80 @@ def scan(
         console.print(f"HTML report: {res.report_path}")
 
 
+def _apply_common_cli_overrides(
+    cfg: DiqpConfig,
+    *,
+    no_thumbnails: bool = False,
+    no_sha256: bool = False,
+    no_embeddings: bool = False,
+    device: str | None = None,
+    embedding_model: str | None = None,
+    batch_size: int | None = None,
+    metadata_csv: Path | None = None,
+    conf_threshold: float | None = None,
+    iou_threshold: float | None = None,
+    lang: str = "vi",
+    fail_on_parse_error: bool = False,
+) -> None:
+    if lang not in {"vi", "en"}:
+        raise ValueError(f"Invalid --lang '{lang}'. Expected 'vi' or 'en'.")
+    if no_thumbnails:
+        cfg.privacy.store_thumbnails = False
+    if no_sha256:
+        cfg.analysis.compute_sha256 = False
+    if no_embeddings:
+        cfg.analysis.embeddings = False
+        cfg.analysis.clustering = False
+    if device is not None:
+        if device not in {"auto", "cpu", "cuda"}:
+            raise ValueError(f"Invalid --device '{device}'. Expected auto | cpu | cuda.")
+        cfg.compute.device = device  # type: ignore[assignment]
+    if embedding_model is not None:
+        cfg.compute.embedding_model = embedding_model
+    if batch_size is not None:
+        cfg.compute.batch_size = batch_size
+    if metadata_csv is not None:
+        cfg.input.metadata_csv = metadata_csv.resolve()
+    if conf_threshold is not None:
+        cfg.analysis.model_audit_config.conf_threshold = conf_threshold
+    if iou_threshold is not None:
+        cfg.analysis.model_audit_config.iou_threshold = iou_threshold
+    cfg.reporting.language = lang  # type: ignore[assignment]
+    if fail_on_parse_error:
+        cfg.input.fail_on_parse_error = True
+
+
+def _print_run_summary(res: RunResult, title: str = "Analysis complete") -> None:
+    totals = res.summary["statistics"]["totals"]
+    sev = res.summary["findings_summary"]["by_severity"]
+    tr = res.summary.get("training_readiness") or {}
+    console.print(f"[green]{title}:[/green] run_id={res.run_id} (mode={res.summary.get('analysis_mode', 'full')})")
+    console.print(f"Workspace run directory: {res.run_dir}")
+    console.print(
+        f"Images: {totals['total_images']} (readable={totals['readable_images']}) | "
+        f"Objects: {totals['total_objects']} | Classes: {totals['num_classes']} | "
+        f"Split status: {res.summary['dataset_manifest']['split_status']}"
+    )
+    console.print(
+        f"Findings: total={res.summary['findings_summary']['total']} | "
+        f"critical={sev['critical']}, high={sev['high']}, medium={sev['medium']}, low={sev['low']}, info={sev['info']}"
+    )
+    if tr:
+        console.print(
+            f"Training readiness: [bold]{tr.get('quality_score_pct')}%[/bold] "
+            f"(grade={tr.get('grade')}, verdict={tr.get('verdict')}, can_train={tr.get('can_train')})"
+        )
+    if res.report_path:
+        console.print(f"HTML report: [bold]{res.report_path}[/bold]")
+
+
 @app.command()
 def analyze(
     dataset_root: Path = typer.Argument(..., exists=True, file_okay=False, help="Path to source dataset (read-only)."),
     workspace: Path | None = typer.Option(None, "--workspace", "-w", help="Separate DIQ workspace path outside dataset_root."),
     config: Path | None = typer.Option(None, "--config", "-c", help="Optional path to diqp.yaml."),
     fmt: str | None = typer.Option(None, "--format", "-f", help="Override format detection."),
-    mode: str = typer.Option("full", "--mode", help="Analysis mode: quick | full."),
+    mode: str = typer.Option("full", "--mode", help="Analysis depth: quick|fast (light) | standard|medium (balanced CPU) | full|detailed (all modules + embeddings)."),
     max_images: int | None = typer.Option(None, "--max-images", min=1, help="Limit analysis to first N discovered images."),
     classes: list[str] | None = typer.Option(None, "--class", help="Filter objects to specific class name(s)."),
     split: str | None = typer.Option(None, "--split", help="Filter images to a specific split (requires existing splits)."),
@@ -340,6 +410,7 @@ def analyze(
     no_embeddings: bool = typer.Option(False, "--no-embeddings", help="Skip visual embeddings & clustering (Modules D/E/F)."),
     device: str | None = typer.Option(None, "--device", help="Compute device: auto | cpu | cuda."),
     embedding_model: str | None = typer.Option(None, "--embedding-model", help="Encoder: auto | local_stats_v1 | dinov2_vits14 | dinov2_vitb14."),
+    batch_size: int | None = typer.Option(None, "--batch-size", min=1, help="Embedding inference batch size."),
     metadata_csv: Path | None = typer.Option(None, "--metadata-csv", exists=True, dir_okay=False, help="Optional CSV mapping relative_path/image_id to external metadata columns."),
     predictions: Path | None = typer.Option(None, "--predictions", exists=True, help="Optional COCO/DIQP JSON or YOLO prediction folder for Module L audit."),
     eval_summary: Path | None = typer.Option(None, "--eval-summary", exists=True, dir_okay=False, help="Optional existing evaluation summary JSON for Module P."),
@@ -348,13 +419,16 @@ def analyze(
     model_version: str | None = typer.Option(None, "--model-version", help="Optional model version override for Module L provenance."),
     conf_threshold: float | None = typer.Option(None, "--conf-threshold", min=0.0, max=1.0, help="Confidence threshold for Module L model audit."),
     iou_threshold: float | None = typer.Option(None, "--iou-threshold", min=0.01, max=1.0, help="IoU threshold for Module L model audit."),
+    with_split_report: bool = typer.Option(False, "--with-split-report", help="Also generate informational split diagnostics in run artifacts."),
     lang: str = typer.Option("vi", "--lang", help="HTML report language: vi (Vietnamese, default) | en (English)."),
     fail_on_parse_error: bool = typer.Option(False, "--fail-on-parse-error", help="Abort if any critical parse error occurs."),
 ) -> None:
-    """Run parsing, structural validation, dataset statistics, and HTML report generation."""
-    if mode not in {"quick", "full"}:
-        err_console.print(f"[red]Invalid --mode '{mode}'. Expected 'quick' or 'full'.[/red]")
-        raise typer.Exit(code=2)
+    """Run 3-tier analysis (quick | standard | full) and generate HTML quality report."""
+    try:
+        norm_mode = normalize_analysis_mode(mode)
+    except ValueError as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
     if lang not in {"vi", "en"}:
         err_console.print(f"[red]Invalid --lang '{lang}'. Expected 'vi' or 'en'.[/red]")
         raise typer.Exit(code=2)
@@ -362,37 +436,30 @@ def analyze(
     try:
         resolved_ds = dataset_root.resolve()
         resolved_ws, cfg = _load_or_build_config(resolved_ds, workspace, config, fmt)
-        if no_thumbnails:
-            cfg.privacy.store_thumbnails = False
-        if no_sha256:
-            cfg.analysis.compute_sha256 = False
-        if no_embeddings:
-            cfg.analysis.embeddings = False
-            cfg.analysis.clustering = False
-        if device is not None:
-            if device not in {"auto", "cpu", "cuda"}:
-                raise ValueError(f"Invalid --device '{device}'. Expected auto | cpu | cuda.")
-            cfg.compute.device = device  # type: ignore[assignment]
-        if embedding_model is not None:
-            cfg.compute.embedding_model = embedding_model
-        if metadata_csv is not None:
-            cfg.input.metadata_csv = metadata_csv.resolve()
-        if conf_threshold is not None:
-            cfg.analysis.model_audit_config.conf_threshold = conf_threshold
-        if iou_threshold is not None:
-            cfg.analysis.model_audit_config.iou_threshold = iou_threshold
-        cfg.reporting.language = lang  # type: ignore[assignment]
-        if fail_on_parse_error:
-            cfg.input.fail_on_parse_error = True
+        _apply_common_cli_overrides(
+            cfg,
+            no_thumbnails=no_thumbnails,
+            no_sha256=no_sha256,
+            no_embeddings=no_embeddings,
+            device=device,
+            embedding_model=embedding_model,
+            batch_size=batch_size,
+            metadata_csv=metadata_csv,
+            conf_threshold=conf_threshold,
+            iou_threshold=iou_threshold,
+            lang=lang,
+            fail_on_parse_error=fail_on_parse_error,
+        )
         res = run_analyze(
             resolved_ds,
             resolved_ws,
             cfg,
-            mode=mode,
+            mode=norm_mode,
             max_images=max_images,
             classes=classes,
             split=split,
             generate_report=not no_report,
+            include_split_report=with_split_report,
             predictions_path=predictions.resolve() if predictions is not None else None,
             eval_summary_path=eval_summary.resolve() if eval_summary is not None else None,
             compare_eval_path=compare_eval.resolve() if compare_eval is not None else None,
@@ -410,21 +477,7 @@ def analyze(
         err_console.print(f"[red]Analysis failed:[/red] {exc}")
         raise typer.Exit(code=1) from exc
 
-    totals = res.summary["statistics"]["totals"]
-    sev = res.summary["findings_summary"]["by_severity"]
-    console.print(f"[green]Analysis complete:[/green] run_id={res.run_id}")
-    console.print(f"Workspace run directory: {res.run_dir}")
-    console.print(
-        f"Images: {totals['total_images']} (readable={totals['readable_images']}) | "
-        f"Objects: {totals['total_objects']} | Classes: {totals['num_classes']} | "
-        f"Split status: {res.summary['dataset_manifest']['split_status']}"
-    )
-    console.print(
-        f"Findings: total={res.summary['findings_summary']['total']} | "
-        f"critical={sev['critical']}, high={sev['high']}, medium={sev['medium']}, low={sev['low']}, info={sev['info']}"
-    )
-    if res.report_path:
-        console.print(f"HTML report: [bold]{res.report_path}[/bold]")
+    _print_run_summary(res)
 
 
 @app.command()
@@ -727,6 +780,7 @@ def select_unlabeled(
     config: Path | None = typer.Option(None, "--config", "-c", help="Optional path to diqp.yaml."),
     embedding_model: str | None = typer.Option(None, "--embedding-model", help="Encoder: auto | local_stats_v1 | dinov2_vits14 | dinov2_vitb14."),
     device: str | None = typer.Option(None, "--device", help="Compute device: auto | cpu | cuda."),
+    batch_size: int | None = typer.Option(None, "--batch-size", min=1, help="Embedding inference batch size."),
     json_output: bool = typer.Option(False, "--json", help="Print shortlist payload as JSON."),
 ) -> None:
     """Rank unlabeled images for active-learning annotation shortlist (Module N, read-only)."""
@@ -742,6 +796,8 @@ def select_unlabeled(
             if device not in {"auto", "cpu", "cuda"}:
                 raise ValueError(f"Invalid --device '{device}'. Expected auto | cpu | cuda.")
             cfg.compute.device = device  # type: ignore[assignment]
+        if batch_size is not None:
+            cfg.compute.batch_size = batch_size
         prio_map: dict[str, float] = {}
         for item in source_priority or []:
             if "=" not in item:
@@ -774,6 +830,164 @@ def select_unlabeled(
         console.print(f"[yellow]Note:[/yellow] {res['novelty_note']}")
     console.print(f"Shortlist directory: {res['export_dir']}")
     console.print(f"Image list file: {res['files']['image_paths']}")
+
+
+@app.command(name="quick-check")
+def quick_check(
+    dataset_root: Path = typer.Argument(..., exists=True, file_okay=False, help="Path to source dataset (read-only)."),
+    workspace: Path | None = typer.Option(None, "--workspace", "-w", help="Separate DIQ workspace path outside dataset_root."),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Optional path to diqp.yaml."),
+    fmt: str | None = typer.Option(None, "--format", "-f", help="Override format detection."),
+    max_images: int | None = typer.Option(None, "--max-images", min=1, help="Limit analysis to first N discovered images."),
+    no_report: bool = typer.Option(False, "--no-report", help="Skip HTML report generation."),
+    lang: str = typer.Option("vi", "--lang", help="HTML report language: vi (Vietnamese, default) | en (English)."),
+) -> None:
+    """Level 1 (Fast): Structural check, statistics, exact SHA-256 duplicates, training readiness & HTML report."""
+    try:
+        resolved_ds = dataset_root.resolve()
+        resolved_ws, cfg = _load_or_build_config(resolved_ds, workspace, config, fmt)
+        _apply_common_cli_overrides(cfg, lang=lang)
+        comb = run_combined_check(
+            resolved_ds,
+            resolved_ws,
+            cfg,
+            mode="quick",
+            command_name="quick-check",
+            auto_init=True,
+            include_split_report=False,
+            max_images=max_images,
+            generate_report=not no_report,
+            report_lang=lang,
+        )
+    except (WorkspaceSafetyError, FileNotFoundError, ValueError) as exc:
+        err_console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    except FormatSelectionError as exc:
+        err_console.print(f"[red]Format error:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        err_console.print(f"[red]Quick check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_run_summary(comb.run_result, "Quick check complete")
+
+
+@app.command(name="standard-check")
+def standard_check(
+    dataset_root: Path = typer.Argument(..., exists=True, file_okay=False, help="Path to source dataset (read-only)."),
+    workspace: Path | None = typer.Option(None, "--workspace", "-w", help="Separate DIQ workspace path outside dataset_root."),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Optional path to diqp.yaml."),
+    fmt: str | None = typer.Option(None, "--format", "-f", help="Override format detection."),
+    max_images: int | None = typer.Option(None, "--max-images", min=1, help="Limit analysis to first N discovered images."),
+    metadata_csv: Path | None = typer.Option(None, "--metadata-csv", exists=True, dir_okay=False, help="Optional CSV mapping relative_path/image_id to metadata."),
+    with_split_report: bool = typer.Option(True, "--with-split-report/--no-split-report", help="Include informational split report."),
+    no_report: bool = typer.Option(False, "--no-report", help="Skip HTML report generation."),
+    lang: str = typer.Option("vi", "--lang", help="HTML report language: vi (Vietnamese, default) | en (English)."),
+) -> None:
+    """Level 2 (Standard/CPU-friendly): Structure, stats, duplicates/bursts, geometry, seg, coverage, domain/policy, hard examples (skips embeddings)."""
+    try:
+        resolved_ds = dataset_root.resolve()
+        resolved_ws, cfg = _load_or_build_config(resolved_ds, workspace, config, fmt)
+        _apply_common_cli_overrides(cfg, metadata_csv=metadata_csv, lang=lang)
+        comb = run_combined_check(
+            resolved_ds,
+            resolved_ws,
+            cfg,
+            mode="standard",
+            command_name="standard-check",
+            auto_init=True,
+            include_split_report=with_split_report,
+            max_images=max_images,
+            generate_report=not no_report,
+            report_lang=lang,
+        )
+    except (WorkspaceSafetyError, FileNotFoundError, ValueError) as exc:
+        err_console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    except FormatSelectionError as exc:
+        err_console.print(f"[red]Format error:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        err_console.print(f"[red]Standard check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_run_summary(comb.run_result, "Standard check complete")
+
+
+@app.command(name="full-check")
+def full_check(
+    dataset_root: Path = typer.Argument(..., exists=True, file_okay=False, help="Path to source dataset (read-only)."),
+    workspace: Path | None = typer.Option(None, "--workspace", "-w", help="Separate DIQ workspace path outside dataset_root."),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Optional path to diqp.yaml."),
+    fmt: str | None = typer.Option(None, "--format", "-f", help="Override format detection."),
+    max_images: int | None = typer.Option(None, "--max-images", min=1, help="Limit analysis to first N discovered images."),
+    metadata_csv: Path | None = typer.Option(None, "--metadata-csv", exists=True, dir_okay=False, help="Optional CSV mapping relative_path/image_id to metadata."),
+    predictions: Path | None = typer.Option(None, "--predictions", "-p", exists=True, help="Optional predictions JSON or YOLO txt folder (Module L)."),
+    eval_summary: Path | None = typer.Option(None, "--eval-summary", exists=True, dir_okay=False, help="Optional evaluation summary JSON (Module P)."),
+    compare_eval: Path | None = typer.Option(None, "--compare-eval", exists=True, dir_okay=False, help="Optional comparison evaluation JSON (Module P)."),
+    device: str | None = typer.Option(None, "--device", help="Compute device: auto | cpu | cuda."),
+    embedding_model: str | None = typer.Option(None, "--embedding-model", help="Encoder: auto | local_stats_v1 | dinov2_vits14 | dinov2_vitb14."),
+    batch_size: int | None = typer.Option(None, "--batch-size", min=1, help="Embedding inference batch size."),
+    plan_splits: bool = typer.Option(False, "--plan-splits", help="Also simulate split proposal in workspace/splits/ (never modifies dataset)."),
+    split_strategy: str = typer.Option("group_stratified", "--split-strategy", help="Split strategy if --plan-splits is enabled."),
+    unlabeled_dir: Path | None = typer.Option(None, "--unlabeled-dir", exists=True, file_okay=False, help="Optional unlabeled image folder for Module N active-learning shortlist."),
+    budget: int = typer.Option(100, "--budget", "-k", min=1, help="Active-learning shortlist budget if --unlabeled-dir is provided."),
+    no_report: bool = typer.Option(False, "--no-report", help="Skip HTML report generation."),
+    lang: str = typer.Option("vi", "--lang", help="HTML report language: vi (Vietnamese, default) | en (English)."),
+) -> None:
+    """Level 3 (Detailed Combined): Auto-init, full analysis (Modules A-K, M + optional L/P), split report, optional split simulation & active learning."""
+    try:
+        resolved_ds = dataset_root.resolve()
+        resolved_ws, cfg = _load_or_build_config(resolved_ds, workspace, config, fmt)
+        _apply_common_cli_overrides(
+            cfg,
+            device=device,
+            embedding_model=embedding_model,
+            batch_size=batch_size,
+            metadata_csv=metadata_csv,
+            lang=lang,
+        )
+        comb = run_combined_check(
+            resolved_ds,
+            resolved_ws,
+            cfg,
+            mode="full",
+            command_name="full-check",
+            auto_init=True,
+            include_split_report=True,
+            plan_splits=plan_splits,
+            split_strategy=split_strategy,
+            unlabeled_dir=unlabeled_dir.resolve() if unlabeled_dir is not None else None,
+            unlabeled_budget=budget,
+            max_images=max_images,
+            generate_report=not no_report,
+            predictions_path=predictions.resolve() if predictions is not None else None,
+            eval_summary_path=eval_summary.resolve() if eval_summary is not None else None,
+            compare_eval_path=compare_eval.resolve() if compare_eval is not None else None,
+            report_lang=lang,
+        )
+    except (WorkspaceSafetyError, FileNotFoundError, ValueError) as exc:
+        err_console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    except FormatSelectionError as exc:
+        err_console.print(f"[red]Format error:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        err_console.print(f"[red]Full check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_run_summary(comb.run_result, "Full check complete")
+    if comb.config_initialized:
+        console.print(f"Initialized workspace config: {resolved_ws / 'diqp.yaml'}")
+    if comb.split_proposal is not None:
+        console.print(
+            f"Split simulation ({comb.split_proposal['strategy']}): status={comb.split_proposal['status']} | JSON={comb.split_json_path}"
+        )
+    if comb.active_learning_result is not None:
+        al = comb.active_learning_result
+        console.print(
+            f"Active-learning shortlist: selected={al['selected_count']}/{al['pool_size']} | list={al['files']['image_paths']}"
+        )
 
 
 if __name__ == "__main__":

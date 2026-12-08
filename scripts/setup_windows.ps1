@@ -1,4 +1,10 @@
-# Project-local Windows PowerShell setup script for DIQP
+# Project-local Windows PowerShell setup script for DIQP (CPU-only or NVIDIA GPU CUDA)
+param(
+    [ValidateSet("cpu", "cuda")]
+    [string]$Profile = "cpu",
+    [string]$CudaTag = "cu124"
+)
+
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
@@ -24,7 +30,7 @@ function Resolve-Python311 {
 }
 
 $PyCmd = Resolve-Python311
-Write-Host "Using Python 3.11 via: $($PyCmd -join ' ')"
+Write-Host "Using Python 3.11 via: $($PyCmd -join ' ') | Profile: $Profile"
 
 if (-not (Test-Path ".venv")) {
     if ($PyCmd.Count -eq 2) {
@@ -41,7 +47,14 @@ if (-not (Test-Path $VenvPython)) {
 }
 
 & $VenvPython -m pip install --upgrade pip setuptools wheel
-& $VenvPython -m pip install -e ".[dev]"
+& $VenvPython -m pip install -e ".[dev,vision,analytics,review]"
+
+if ($Profile -eq "cuda") {
+    Write-Host "Installing PyTorch CUDA ($CudaTag) wheels for GPU embeddings..."
+    & $VenvPython -m pip install torch torchvision --index-url "https://download.pytorch.org/whl/$CudaTag"
+    & $VenvPython -c "import torch; print('torch:', torch.__version__, 'cuda_available:', torch.cuda.is_available(), 'device_count:', torch.cuda.device_count())"
+}
+
 & $VenvPython -m pip check
 & $VenvPython -c "import sys; print('Executable:', sys.executable); print('Prefix:', sys.prefix)"
-Write-Host "Setup complete. Run '.\.venv\Scripts\diqp.exe --help' or activate '.\.venv\Scripts\Activate.ps1'."
+Write-Host "Setup complete ($Profile). Try: .\.venv\Scripts\diqp.exe full-check .\dataset --workspace .\workspace"
