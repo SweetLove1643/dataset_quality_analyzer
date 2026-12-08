@@ -1,0 +1,67 @@
+# Example DIQP project configuration
+# Copy into your DIQ workspace (outside dataset_root) as diqp.yaml
+
+project:
+  name: "sample_dataset_v1"
+  task: "auto"                  # auto | detection | instance_segmentation
+  dataset_root: "/path/to/source_dataset"
+  output_dir: "/path/to/DIQ-workspace"
+
+input:
+  format: "auto"                # auto | labelme_json | voc_xml | labelme_xml | coco | yolo_detect | yolo_segment | custom_xml
+  image_extensions: [".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"]
+  preferred_image_extensions: []
+  pairing_mode: "auto"          # auto | sibling | mirrored
+  case_insensitive_stem: false
+  recursive: true
+  follow_symlinks: false
+  coco_annotation_files: null
+  xml_mapping: null
+  class_names: null
+  coordinate_mode: "auto"       # auto | pixel | normalized
+  fail_on_parse_error: false
+
+splits:
+  mode: "none"                  # none | use_existing
+  train: null
+  val: null
+  test: null
+  infer_from_directory_names: true
+  source_folders_not_splits: []
+  group_by: null
+  seed: 42
+  ratios:
+    train: 0.70
+    val: 0.20
+    test: 0.10
+
+analysis:
+  structural_validation: true
+  statistics: true
+  verify_pixel_decode: true
+  compute_sha256: true
+  boundary_tolerance_px: 0.0
+  size_buckets:
+    small_max_rel_area: 0.01
+    medium_max_rel_area: 0.10
+  duplicate_detection: false
+  embeddings: false
+  clustering: false
+  geometry: false
+  segmentation: false
+  domain_analysis: false
+  prediction_audit: false
+
+compute:
+  device: "auto"                # auto | cpu | cuda
+  batch_size: 32
+  num_workers: 4
+  embedding_model: "dinov2_vits14"
+  cache_embeddings: true
+
+privacy:
+  local_only: true
+  copy_source_files: false
+  store_thumbnails: true
+  thumbnail_max_size: 320
+  max_thumbnails: 500

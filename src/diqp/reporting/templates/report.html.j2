@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ t.title }} — {{ summary.run_id }}</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --teal: #0d9488;
+      --critical: #dc2626;
+      --high: #ea580c;
+      --medium: #d97706;
+      --low: #2563eb;
+      --info: #64748b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 18px 28px;
+      border-bottom: 3px solid var(--accent);
+    }
+    header .top-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 1.3rem; font-weight: 650; }
+    header .meta { font-size: 0.84rem; color: #cbd5e1; margin-top: 6px; word-break: break-all; }
+    .readonly-pill {
+      display: inline-block;
+      background: #065f46;
+      color: #d1fae5;
+      border: 1px solid #10b981;
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    nav.tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border);
+      padding: 10px 24px 0;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    nav.tabs button {
+      border: 1px solid transparent;
+      border-bottom: none;
+      background: transparent;
+      padding: 8px 13px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      border-radius: 6px 6px 0 0;
+    }
+    nav.tabs button.active {
+      color: var(--accent);
+      background: var(--bg);
+      border-color: var(--border);
+      border-bottom: 2px solid var(--bg);
+    }
+    main { max-width: 1400px; margin: 0 auto; padding: 20px 26px 48px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .banner {
+      padding: 12px 16px;
+      border-radius: 8px;
+      margin-bottom: 18px;
+      font-size: 0.9rem;
+      border: 1px solid var(--border);
+      background: #eff6ff;
+      color: #1e3a8a;
+    }
+    .banner.warn { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+    .grid-kpi {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .kpi .label { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .kpi .value { font-size: 1.48rem; font-weight: 700; margin-top: 4px; }
+    .kpi .sub { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 18px; margin-bottom: 20px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1.04rem; font-weight: 650; }
+    .card h3 { margin: 14px 0 8px; font-size: 0.94rem; font-weight: 600; color: #1e293b; }
+    .chart-svg { width: 100%; height: auto; display: block; }
+    .dim-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
+    .dim-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      background: #fcfdff;
+    }
+    .dim-card .dim-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .dim-card .dim-title { font-weight: 650; font-size: 0.92rem; }
+    .dim-card p { margin: 6px 0; font-size: 0.84rem; color: var(--muted); }
+    .pill {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 2px 9px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .sev-critical { background: #fee2e2; color: #991b1b; }
+    .sev-high { background: #ffedd5; color: #9a3412; }
+    .sev-medium { background: #fef3c7; color: #92400e; }
+    .sev-low { background: #dbeafe; color: #1e40af; }
+    .sev-info { background: #f1f5f9; color: #475569; }
+    .info-chip {
+      display: inline-block;
+      border-radius: 4px;
+      padding: 2px 7px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      background: #e2e8f0;
+      color: #334155;
+    }
+    .info-verified_structural_issue { background: #fee2e2; color: #991b1b; }
+    .info-measured_fact { background: #dcfce7; color: #166534; }
+    .info-statistical_observation { background: #e0e7ff; color: #3730a3; }
+    .info-heuristic_review_candidate { background: #fef3c7; color: #92400e; }
+    .info-model_disagreement { background: #fce7f3; color: #9d174d; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { background: #f8fafc; font-weight: 650; color: #334155; position: sticky; top: 0; }
+    tr.clickable:hover { background: #f1f5f9; cursor: pointer; }
+    .table-wrap { overflow-x: auto; max-height: 500px; }
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+      align-items: center;
+    }
+    .filters select, .filters input {
+      padding: 7px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      background: #ffffff;
+    }
+    .btn {
+      padding: 7px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #ffffff;
+      cursor: pointer;
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+    .btn:hover { background: #f1f5f9; }
+    .rec-card {
+      border-left: 4px solid var(--accent);
+      background: #f8fafc;
+      padding: 12px 14px;
+      border-radius: 0 8px 8px 0;
+      margin-bottom: 12px;
+      font-size: 0.86rem;
+    }
+    .rec-card ul { margin: 4px 0 8px 18px; padding: 0; }
+    .crop-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .crop-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      background: #f8fafc;
+      font-size: 0.76rem;
+      text-align: center;
+    }
+    .crop-card img { max-width: 100%; max-height: 110px; border-radius: 4px; object-fit: contain; }
+    pre.code-block {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 12px 14px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 0.8rem;
+      line-height: 1.4;
+    }
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: #ffffff;
+      max-width: 780px;
+      width: 100%;
+      max-height: 90vh;
+      overflow-y: auto;
+      border-radius: 12px;
+      padding: 20px 24px;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+    }
+    .modal img.thumb { max-width: 100%; max-height: 280px; border-radius: 8px; border: 1px solid var(--border); margin: 10px 0; }
+    .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="top-row">
+      <div>
+        <h1>{{ t.title }}</h1>
+        <div class="meta">
+          Run: <strong>{{ summary.run_id }}</strong> |
+          Dataset: <strong>{{ summary.dataset_root }}</strong> |
+          Format: <strong>{{ dm.detected_format }}</strong> (conf={{ dm.confidence }}) |
+          {{ summary.created_at_utc }}
+        </div>
+      </div>
+      <span class="readonly-pill">{{ t.header_sub }}</span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button type="button" class="tab-btn active" data-tab="overview">{{ t.tab_overview }}</button>
+    <button type="button" class="tab-btn" data-tab="structure">{{ t.tab_structure }}</button>
+    <button type="button" class="tab-btn" data-tab="composition">{{ t.tab_composition }}</button>
+    <button type="button" class="tab-btn" data-tab="dups_geom">{{ t.tab_dups_geom }}</button>
+    <button type="button" class="tab-btn" data-tab="visual">{{ t.tab_visual }}</button>
+    <button type="button" class="tab-btn" data-tab="coverage">{{ t.tab_coverage }}</button>
+    <button type="button" class="tab-btn" data-tab="integrity">{{ t.tab_integrity }} ({{ summary.findings_summary.total }})</button>
+    <button type="button" class="tab-btn" data-tab="model">{{ t.tab_model }}</button>
+    <button type="button" class="tab-btn" data-tab="provenance">{{ t.tab_provenance }}</button>
+  </nav>
+
+  <main>
+    <!-- OVERVIEW -->
+    <section id="tab-overview" class="tab-panel active">
+      {% if dm.split_status == 'not_provided' %}
+      <div class="banner">{{ t.split_none }}</div>
+      {% elif dm.split_status == 'present' %}
+      <div class="banner">{{ t.split_present }}</div>
+      {% else %}
+      <div class="banner warn">{{ t.split_ambiguous }}</div>
+      {% endif %}
+
+      <div class="grid-kpi">
+        <div class="kpi">
+          <div class="label">{{ t.kpi_images }}</div>
+          <div class="value">{{ totals.total_images }}</div>
+          <div class="sub">{{ totals.readable_images }} readable ({{ totals.readable_images_pct }}%)</div>
+        </div>
+        <div class="kpi">
+          <div class="label">{{ t.kpi_objects }}</div>
+          <div class="value">{{ totals.total_objects }}</div>
+          <div class="sub">{{ totals.annotated_images }} images with objects</div>
+        </div>
+        <div class="kpi">
+          <div class="label">{{ t.kpi_classes }}</div>
+          <div class="value">{{ totals.num_classes }}</div>
+          <div class="sub">Source groups: {{ totals.num_source_groups }}</div>
+        </div>
+        <div class="kpi">
+          <div class="label">{{ t.kpi_pairs }}</div>
+          <div class="value">{{ dm.pairing.matched_pairs }}</div>
+          <div class="sub">{{ dm.pairing.images_without_annotation }} no-ann / {{ dm.pairing.annotations_without_image }} orphan</div>
+        </div>
+        <div class="kpi">
+          <div class="label">{{ t.kpi_verified }}</div>
+          <div class="value">{{ summary.findings_summary.by_info_category.get('verified_structural_issue', 0) }}</div>
+          <div class="sub">Critical: {{ sev.critical }} | High: {{ sev.high }}</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>{{ t.findings_by_sev }}</h2>
+          {{ charts.severity_svg | safe }}
+        </div>
+        <div class="card">
+          <h2>{{ t.modules_status }}</h2>
+          <table>
+            <thead><tr><th>{{ t.col_module }}</th><th>{{ t.col_status }}</th><th>{{ t.col_note }}</th></tr></thead>
+            <tbody>
+              {% for m in summary.modules %}
+              <tr>
+                <td><strong>{{ m.name }}</strong></td>
+                <td><span class="info-chip">{{ m.status }}</span></td>
+                <td>{{ m.reason }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>{{ t.dims_title }}</h2>
+        <div class="dim-grid">
+          {% for dim in summary.quality_dimensions %}
+          <div class="dim-card">
+            <div class="dim-head">
+              <span class="dim-title">{{ dim.title }}</span>
+              <span class="info-chip">{{ dim.status }}</span>
+            </div>
+            <p><strong>{{ dim.label }}</strong></p>
+            <p>{{ dim.summary }}</p>
+            {% if dim.numerator is not none and dim.denominator is not none %}
+            <p>Ratio: <strong>{{ dim.numerator }} / {{ dim.denominator }}</strong> ({{ (dim.ratio * 100) | round(2) }}%)</p>
+            {% endif %}
+            <p><em>Limitations:</em> {{ dim.limitations }}</p>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>{{ t.recs_title }}</h2>
+        {% for rec in summary.recommendations %}
+        <div class="rec-card">
+          <strong>{{ rec.title }}</strong><br/>
+          <span>{{ rec.observation }}</span>
+          {% if rec.evidence %}
+          <ul>{% for ev in rec.evidence %}<li><code>{{ ev }}</code></li>{% endfor %}</ul>
+          {% endif %}
+          <div><em>{{ rec.interpretation }}</em></div>
+          <div><strong>&rarr;</strong> {{ rec.suggested_human_action }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <!-- STRUCTURE -->
+    <section id="tab-structure" class="tab-panel">
+      <div class="card">
+        <h2>{{ t.sec_pairing }}</h2>
+        <table>
+          <tbody>
+            <tr><th>Format / Support</th><td>{{ dm.detected_format }} ({{ dm.support_level }}, confidence={{ dm.confidence }})</td></tr>
+            <tr><th>Layout Type</th><td>{{ dm.layout_type }} ({{ dm.nested_directories | length }} nested directories)</td></tr>
+            <tr><th>Pairing Mode</th><td>{{ dm.pairing.pairing_mode }}</td></tr>
+            <tr><th>Paired / Unmatched Images / Orphan Annotations / Ambiguous</th>
+              <td>{{ dm.pairing.matched_pairs }} / {{ dm.pairing.images_without_annotation }} / {{ dm.pairing.annotations_without_image }} / {{ dm.pairing.ambiguous_pairs }}</td></tr>
+            <tr><th>Source Groups Detected</th><td>{{ dm.source_groups | join(', ') }}</td></tr>
+            <tr><th>Split Status</th><td>{{ dm.split_status }} {% if dm.split_warnings %}({{ dm.split_warnings | join('; ') }}){% endif %}</td></tr>
+            <tr><th>Unsupported Annotation Types</th><td>{{ dm.unsupported_annotation_types | join(', ') if dm.unsupported_annotation_types else 'None' }}</td></tr>
+            <tr><th>Parser Assumptions</th><td><ul>{% for a in dm.assumptions %}<li>{{ a }}</li>{% endfor %}</ul></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      {% if dm.diagnostics %}
+      <div class="card">
+        <h2>{{ t.sec_diagnostics }} ({{ dm.diagnostics | length }})</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Code</th><th>Severity</th><th>File</th><th>Line</th><th>Message</th></tr></thead>
+            <tbody>
+              {% for d in dm.diagnostics[:200] %}
+              <tr>
+                <td><code>{{ d.code }}</code></td>
+                <td><span class="pill sev-{{ d.severity }}">{{ d.severity }}</span></td>
+                <td>{{ d.source_file or d.image_path or '-' }}</td>
+                <td>{{ d.source_line or '-' }}</td>
+                <td>{{ d.message }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+    </section>
+
+    <!-- COMPOSITION -->
+    <section id="tab-composition" class="tab-panel">
+      <div class="card">
+        <h2>{{ t.sec_class_dist }}</h2>
+        {{ charts.class_dist_svg | safe }}
+      </div>
+
+      <div class="card">
+        <h2>{{ t.sec_class_table }}</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Class</th><th>Objects</th><th>Obj %</th><th>Images</th><th>Img %</th>
+                <th>Mean Obj/Img</th><th>Small</th><th>Medium</th><th>Large</th>
+                <th>Median Area (px&sup2;)</th><th>Median Aspect</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for c in stats.classes %}
+              <tr>
+                <td><strong>{{ c.class_name }}</strong></td>
+                <td>{{ c.object_count }}</td>
+                <td>{{ c.object_pct }}%</td>
+                <td>{{ c.image_count }}</td>
+                <td>{{ c.image_pct }}%</td>
+                <td>{{ c.mean_objects_per_present_image }}</td>
+                <td>{{ c.size_buckets.small }}</td>
+                <td>{{ c.size_buckets.medium }}</td>
+                <td>{{ c.size_buckets.large }}</td>
+                <td>{{ c.bbox_area.median if c.bbox_area.median is not none else '-' }}</td>
+                <td>{{ c.bbox_aspect_ratio.median if c.bbox_aspect_ratio.median is not none else '-' }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>{{ t.sec_size_buckets }}</h2>
+          {{ charts.size_buckets_svg | safe }}
+        </div>
+        <div class="card">
+          <h2>{{ t.sec_source_groups }}</h2>
+          {{ charts.source_groups_svg | safe }}
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>{{ t.sec_obj_hist }}</h2>
+          {{ charts.obj_per_img_svg | safe }}
+        </div>
+        <div class="card">
+          <h2>{{ t.sec_area_hist }}</h2>
+          {{ charts.rel_area_svg | safe }}
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>{{ t.sec_coocc }}</h2>
+        {{ charts.coocc_svg | safe }}
+      </div>
+    </section>
+
+    <!-- DUPLICATES & GEOMETRY (MODULES C, G, H) -->
+    <section id="tab-dups_geom" class="tab-panel">
+      <div class="card">
+        <h2>{{ t.sec_dup }}</h2>
+        {% if summary.duplicates %}
+        <table>
+          <tbody>
+            <tr><th>Exact Duplicate Groups (SHA-256)</th><td>{{ summary.duplicates.exact_duplicate_groups | default(0) }}</td></tr>
+            <tr><th>Perceptual Near-Duplicate Groups (pHash/dHash)</th><td>{{ summary.duplicates.perceptual_duplicate_groups | default(0) }}</td></tr>
+            <tr><th>Embedding Near-Duplicate Pairs</th><td>{{ summary.duplicates.embedding_near_duplicate_pairs | default(0) }}</td></tr>
+            <tr><th>Sequential Burst Groups</th><td>{{ summary.duplicates.burst_groups | default(0) }}</td></tr>
+            <tr><th>Cross-Split Leakage Groups</th><td>{{ summary.duplicates.cross_split_leakage_groups | default(0) }}</td></tr>
+          </tbody>
+        </table>
+        {% if duplicate_groups.get('exact_groups') %}
+        <h3>Sample Exact Duplicate Groups</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Group ID</th><th>Count</th><th>Paths</th></tr></thead>
+            <tbody>
+              {% for g in duplicate_groups.get('exact_groups', [])[:30] %}
+              <tr><td><code>{{ g.group_id }}</code></td><td>{{ g.count }}</td><td>{{ g.paths | join(', ') }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+        {% else %}
+        <p>{{ t.not_run_msg }}</p>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <h2>{{ t.sec_geom }}</h2>
+        {% if summary.geometry %}
+        <table>
+          <tbody>
+            <tr><th>Total BBoxes Checked</th><td>{{ summary.geometry.total_boxes_checked | default(0) }}</td></tr>
+            <tr><th>Border Clipped</th><td>{{ summary.geometry.total_border_clipped | default(0) }}</td></tr>
+            <tr><th>High Overlap Pairs</th><td>{{ summary.geometry.high_overlap_pairs | default(0) }}</td></tr>
+            <tr><th>Candidate Counts</th><td><code>{{ summary.geometry.candidate_counts }}</code></td></tr>
+          </tbody>
+        </table>
+        {% else %}
+        <p>{{ t.not_run_msg }}</p>
+        {% endif %}
+
+        {% if summary.segmentation %}
+        <h3>Module H — Segmentation</h3>
+        <pre class="code-block">{{ summary.segmentation | tojson(indent=2) }}</pre>
+        {% endif %}
+
+        {% if overlays %}
+        <h3>Segmentation Overlay Samples ({{ overlays | length }})</h3>
+        <div class="crop-grid">
+          {% for iid, rel in overlays.items() %}
+          {% if loop.index <= 24 %}
+          <div class="crop-card">
+            <img src="{{ rel }}" alt="{{ iid }}" />
+            <div><code>{{ iid }}</code></div>
+          </div>
+          {% endif %}
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </section>
+
+    <!-- VISUAL CLUSTERS (MODULES D, E, F) -->
+    <section id="tab-visual" class="tab-panel">
+      <div class="card">
+        <h2>{{ t.sec_emb }}</h2>
+        {% if summary.embeddings %}
+        <div class="banner">
+          Encoder: <strong>{{ summary.embeddings.encoder.name }}</strong> (rev={{ summary.embeddings.encoder.revision }},
+          dim={{ summary.embeddings.encoder.embedding_dim }}, device={{ summary.embeddings.encoder.device }}).
+          Cảnh báo: điểm bất thường về mặt thị giác chỉ là tín hiệu tham khảo để con người kiểm tra (heuristic review candidate), không phải kết luận gán nhãn sai.
+        </div>
+        <table>
+          <tbody>
+            <tr><th>Images Embedded</th><td>{{ summary.embeddings.images_embedded }}</td></tr>
+            <tr><th>Objects Embedded</th><td>{{ summary.embeddings.objects_embedded }}</td></tr>
+            <tr><th>Cache Hits / Misses</th><td>{{ summary.embeddings.cache_hits }} / {{ summary.embeddings.cache_misses }}</td></tr>
+            <tr><th>Class Visual Outliers (Module E)</th><td>{{ (summary.clustering or {}).get('visual_outlier_count', 0) }}</td></tr>
+            <tr><th>Cross-Class Consistency Candidates (Module F)</th><td>{{ (summary.cross_class or {}).get('consistency_candidate_count', 0) }}</td></tr>
+          </tbody>
+        </table>
+
+        {% if cross_class_data.get('top_confused_pairs') %}
+        <h3>Cross-Class Nearest-Neighbor Pairs (Embedding Similarity Signal)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Class A</th><th>Class B</th><th>Pair Count</th><th>Mean Similarity</th></tr></thead>
+            <tbody>
+              {% for p in cross_class_data.get('top_confused_pairs', [])[:25] %}
+              <tr><td>{{ p.class_a }}</td><td>{{ p.class_b }}</td><td>{{ p.count }}</td><td>{{ p.mean_similarity }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+
+        {% if crop_thumbnails %}
+        <h3>Candidate Outlier Crops ({{ crop_thumbnails | length }})</h3>
+        <div class="crop-grid">
+          {% for oid, rel in crop_thumbnails.items() %}
+          {% if loop.index <= 30 %}
+          <div class="crop-card">
+            <img src="{{ rel }}" alt="{{ oid }}" />
+            <div><code>{{ oid }}</code></div>
+          </div>
+          {% endif %}
+          {% endfor %}
+        </div>
+        {% endif %}
+        {% else %}
+        <p>{{ t.not_run_msg }}</p>
+        {% endif %}
+      </div>
+    </section>
+
+    <!-- COVERAGE, DOMAIN, POLICY (MODULES I, J, K) -->
+    <section id="tab-coverage" class="tab-panel">
+      <div class="card">
+        <h2>{{ t.sec_cov }}</h2>
+        {% if summary.coverage %}
+        <table>
+          <tbody>
+            <tr><th>Brightness Buckets</th><td><code>{{ summary.coverage.brightness_buckets }}</code></td></tr>
+            <tr><th>Contrast Buckets</th><td><code>{{ summary.coverage.contrast_buckets }}</code></td></tr>
+            <tr><th>Blur Buckets</th><td><code>{{ summary.coverage.blur_buckets }}</code></td></tr>
+            <tr><th>Crowding Buckets</th><td><code>{{ summary.coverage.crowding_buckets }}</code></td></tr>
+            <tr><th>Missing Combinations</th><td>{{ summary.coverage.missing_combinations | length }}</td></tr>
+            <tr><th>Underrepresented Combinations</th><td>{{ summary.coverage.underrepresented_combinations | length }}</td></tr>
+          </tbody>
+        </table>
+        {% if summary.coverage.missing_combinations %}
+        <h3>Missing / Underrepresented Slices (Sample)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Dimension</th><th>Class</th><th>Slice Value</th><th>Count</th></tr></thead>
+            <tbody>
+              {% for item in (summary.coverage.missing_combinations + summary.coverage.underrepresented_combinations)[:40] %}
+              <tr>
+                <td>{{ item.dimension }}</td>
+                <td>{{ item.class_name }}</td>
+                <td>{{ item.source_group or item.scale or '-' }}</td>
+                <td>{{ item.count }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+        {% else %}
+        <p>{{ t.not_run_msg }}</p>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <h2>{{ t.sec_dom }}</h2>
+        {% if summary.domain %}
+        <table>
+          <tbody>
+            <tr><th>Source Groups</th><td>{{ summary.domain.num_source_groups }}</td></tr>
+            <tr><th>Confounded Classes (&gt;=85% one source)</th><td>{{ summary.domain.class_source_confounding | length }}</td></tr>
+            <tr><th>Source Predictability Diagnostic</th><td><code>{{ summary.domain.source_predictability }}</code></td></tr>
+            <tr><th>Policy Consistency Candidates (Module K)</th><td>{{ (summary.policy_consistency or {}).get('candidate_findings_count', 0) }}</td></tr>
+          </tbody>
+        </table>
+        {% else %}
+        <p>{{ t.not_run_msg }}</p>
+        {% endif %}
+      </div>
+    </section>
+
+    <!-- INTEGRITY & FINDINGS -->
+    <section id="tab-integrity" class="tab-panel">
+      <div class="card">
+        <h2>{{ t.sec_findings }}</h2>
+        <div class="filters">
+          <select id="f-severity">
+            <option value="">{{ t.all_sev }}</option>
+            <option value="critical">critical</option>
+            <option value="high">high</option>
+            <option value="medium">medium</option>
+            <option value="low">low</option>
+            <option value="info">info</option>
+          </select>
+          <select id="f-info">
+            <option value="">{{ t.all_info }}</option>
+            <option value="verified_structural_issue">verified_structural_issue</option>
+            <option value="measured_fact">measured_fact</option>
+            <option value="statistical_observation">statistical_observation</option>
+            <option value="heuristic_review_candidate">heuristic_review_candidate</option>
+            <option value="model_disagreement">model_disagreement</option>
+          </select>
+          <select id="f-type">
+            <option value="">{{ t.all_types }}</option>
+            {% for ft in finding_types %}
+            <option value="{{ ft }}">{{ ft }}</option>
+            {% endfor %}
+          </select>
+          <input id="f-search" type="search" placeholder="{{ t.search_ph }}" style="min-width: 240px;" />
+          <button id="f-reset" type="button" class="btn">{{ t.btn_reset }}</button>
+          <span id="f-count" style="font-size: 0.85rem; color: var(--muted);"></span>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Severity</th><th>Classification</th><th>Type</th>
+                <th>Image Path</th><th>Class</th><th>Explanation</th>
+              </tr>
+            </thead>
+            <tbody id="findings-tbody"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button id="pg-prev" type="button" class="btn">{{ t.btn_prev }}</button>
+          <span id="pg-info"></span>
+          <button id="pg-next" type="button" class="btn">{{ t.btn_next }}</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODEL AUDIT & HARD EXAMPLES (MODULES L, P, M) -->
+    <section id="tab-model" class="tab-panel">
+      <div class="card">
+        <h2>{{ t.sec_model_audit }}</h2>
+        {% if model_audit_data %}
+        <div class="banner warn">{{ model_audit_data.limitations }}</div>
+        <table>
+          <tbody>
+            <tr><th>Model Identity</th><td>{{ model_audit_data.model.model_name }} (v={{ model_audit_data.model.model_version }}, hash=<code>{{ model_audit_data.model.model_hash[:16] }}</code>)</td></tr>
+            <tr><th>Thresholds</th><td>conf &gt;= {{ model_audit_data.thresholds.conf_threshold }}, IoU &gt;= {{ model_audit_data.thresholds.iou_threshold }}</td></tr>
+            <tr><th>Counts Summary</th><td><code>{{ model_audit_data.counts }}</code></td></tr>
+            <tr><th>Cleanlab Adapter Status</th><td><code>{{ model_audit_data.cleanlab.status }}</code> (flagged={{ model_audit_data.cleanlab.get('flagged_count', 0) }})</td></tr>
+          </tbody>
+        </table>
+        {% if model_audit_data.per_class %}
+        <h3>Per-Class Breakdown</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Class</th><th>TP</th><th>FN (Missing Obj)</th><th>FP (Extra GT)</th><th>Wrong Class</th><th>Poor Loc</th><th>Precision Proxy</th><th>Recall Proxy</th></tr></thead>
+            <tbody>
+              {% for r in model_audit_data.per_class %}
+              <tr>
+                <td><strong>{{ r.class_name }}</strong></td>
+                <td>{{ r.matched_tp }}</td><td>{{ r.gt_unmatched }}</td><td>{{ r.pred_unmatched }}</td>
+                <td>{{ r.wrong_class }}</td><td>{{ r.poor_loc }}</td>
+                <td>{{ r.precision_proxy if r.precision_proxy is not none else '-' }}</td>
+                <td>{{ r.recall_proxy if r.recall_proxy is not none else '-' }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+        {% else %}
+        <p>{{ t.not_run_msg }}</p>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <h2>{{ t.sec_eval_ev }}</h2>
+        {% if eval_evidence_data %}
+        <pre class="code-block">{{ eval_evidence_data | tojson(indent=2) }}</pre>
+        {% else %}
+        <p>{{ t.not_run_msg }}</p>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <h2>{{ t.sec_hard_ex }}</h2>
+        {% if hard_examples_data %}
+        {% if hard_examples_data.model_failure_note %}
+        <div class="banner">{{ hard_examples_data.model_failure_note }}</div>
+        {% endif %}
+        {% for qname, items in hard_examples_data.queues.items() %}
+        <h3>{{ qname }} ({{ items | length }})</h3>
+        {% if items %}
+        <div class="table-wrap" style="max-height:240px;">
+          <table>
+            <thead><tr><th>Rank</th><th>Image Path</th><th>Source</th><th>Score</th><th>Signals</th><th>Reason</th></tr></thead>
+            <tbody>
+              {% for it in items[:25] %}
+              <tr>
+                <td>#{{ it.rank }}</td>
+                <td>{{ it.relative_path }}</td>
+                <td>{{ it.source_group }}</td>
+                <td>{{ it.score }}</td>
+                <td><code>{{ it.signals | join(', ') }}</code></td>
+                <td>{{ it.reason }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p style="color:var(--muted); font-size:0.84rem;">0 items.</p>
+        {% endif %}
+        {% endfor %}
+        {% else %}
+        <p>{{ t.not_run_msg }}</p>
+        {% endif %}
+      </div>
+    </section>
+
+    <!-- PROVENANCE -->
+    <section id="tab-provenance" class="tab-panel">
+      <div class="card">
+        <h2>{{ t.sec_manifest }}</h2>
+        <table>
+          <tbody>
+            <tr><th>Run ID</th><td>{{ manifest.run_id }}</td></tr>
+            <tr><th>Tool / Schema Version</th><td>{{ manifest.tool_version }} / {{ manifest.schema_version }}</td></tr>
+            <tr><th>Dataset Fingerprint</th><td><code>{{ manifest.dataset_fingerprint }}</code></td></tr>
+            <tr><th>Python / Platform</th><td>{{ manifest.python_version }} on {{ manifest.platform }}</td></tr>
+            <tr><th>Compute Device</th><td>{{ manifest.compute_device }}</td></tr>
+            <tr><th>Duration</th><td>{{ manifest.duration_seconds }} s</td></tr>
+            <tr><th>Sampled Run</th><td>{{ manifest.sampled }} ({{ manifest.total_images_processed }} / {{ manifest.total_images_discovered }} images)</td></tr>
+            <tr><th>Parquet Exports</th><td>{{ summary.exports.parquet_note }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h2>{{ t.sec_limitations }}</h2>
+        <ul>
+          {% for lim in summary.known_limitations %}<li>{{ lim }}</li>{% endfor %}
+        </ul>
+      </div>
+      <div class="card">
+        <h2>{{ t.sec_config }}</h2>
+        <pre class="code-block">{{ config_raw }}</pre>
+      </div>
+    </section>
+  </main>
+
+  <!-- FINDING DETAIL MODAL -->
+  <div id="finding-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2 id="m-title" style="margin:0;">{{ t.modal_title }}</h2>
+        <button id="m-close" type="button" class="btn">{{ t.btn_close }}</button>
+      </div>
+      <div id="m-body" style="margin-top:12px; font-size:0.88rem;"></div>
+    </div>
+  </div>
+
+  <script>
+    const FINDINGS = {{ findings_json | safe }};
+    const THUMBNAILS = {{ thumbnails_json | safe }};
+    const I18N = {{ i18n_js_json | safe }};
+    const PAGE_SIZE = 50;
+    let filtered = FINDINGS.slice();
+    let page = 0;
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    function esc(val) {
+      return String(val ?? "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+      })[c]);
+    }
+
+    function applyFilter() {
+      const sev = document.getElementById("f-severity").value;
+      const info = document.getElementById("f-info").value;
+      const ftype = document.getElementById("f-type").value;
+      const q = document.getElementById("f-search").value.trim().toLowerCase();
+
+      filtered = FINDINGS.filter(f => {
+        if (sev && f.severity !== sev) return false;
+        if (info && f.info_category !== info) return false;
+        if (ftype && f.type !== ftype) return false;
+        if (q) {
+          const hay = [f.image_path, f.source_file, f.class_name, f.type, f.explanation, f.object_id]
+            .filter(Boolean).join(" ").toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      page = 0;
+      renderTable();
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById("findings-tbody");
+      const total = filtered.length;
+      const maxPage = Math.max(0, Math.ceil(total / PAGE_SIZE) - 1);
+      page = Math.min(page, maxPage);
+      const slice = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+
+      document.getElementById("f-count").textContent = I18N.matching_fmt.replace("{n}", String(total));
+      document.getElementById("pg-info").textContent = I18N.page_fmt
+        .replace("{p}", String(total === 0 ? 0 : page + 1))
+        .replace("{m}", String(total === 0 ? 0 : maxPage + 1));
+      document.getElementById("pg-prev").disabled = page <= 0;
+      document.getElementById("pg-next").disabled = page >= maxPage;
+
+      if (slice.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" style="color:#64748b;">${esc(I18N.no_match)}</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = slice.map((f, idx) => `
+        <tr class="clickable" data-idx="${page * PAGE_SIZE + idx}">
+          <td><span class="pill sev-${esc(f.severity)}">${esc(f.severity)}</span></td>
+          <td><span class="info-chip info-${esc(f.info_category)}">${esc(f.info_category)}</span></td>
+          <td><code>${esc(f.type)}</code></td>
+          <td>${esc(f.image_path || f.source_file || "-")}</td>
+          <td>${esc(f.class_name || "-")}</td>
+          <td>${esc(f.explanation)}</td>
+        </tr>
+      `).join("");
+
+      tbody.querySelectorAll("tr.clickable").forEach(tr => {
+        tr.addEventListener("click", () => openModal(filtered[Number(tr.dataset.idx)]));
+      });
+    }
+
+    function openModal(f) {
+      document.getElementById("m-title").textContent = `${f.type} (${f.severity})`;
+      const thumb = f.image_id && THUMBNAILS[f.image_id]
+        ? `<img class="thumb" src="${esc(THUMBNAILS[f.image_id])}" alt="Thumbnail for ${esc(f.image_path)}" />`
+        : "";
+      document.getElementById("m-body").innerHTML = `
+        <p><span class="pill sev-${esc(f.severity)}">${esc(f.severity)}</span>
+           <span class="info-chip info-${esc(f.info_category)}">${esc(f.info_category)}</span>
+           Confidence: <strong>${esc(f.confidence)}</strong></p>
+        ${thumb}
+        <table>
+          <tbody>
+            <tr><th>Finding ID</th><td><code>${esc(f.finding_id)}</code></td></tr>
+            <tr><th>Image Path</th><td>${esc(f.image_path || "-")}</td></tr>
+            <tr><th>Source File</th><td>${esc(f.source_file || "-")} ${f.source_line ? `(line ${esc(f.source_line)})` : ""}</td></tr>
+            <tr><th>Object ID / Class</th><td>${esc(f.object_id || "-")} / ${esc(f.class_name || "-")}</td></tr>
+            <tr><th>Explanation</th><td>${esc(f.explanation)}</td></tr>
+            <tr><th>Limitations</th><td>${esc(f.limitations || "-")}</td></tr>
+            <tr><th>Recommended Action</th><td>${esc(f.recommended_action)}</td></tr>
+          </tbody>
+        </table>
+        <h3>${esc(I18N.modal_evidence)}</h3>
+        <pre class="code-block">${esc(JSON.stringify(f.evidence, null, 2))}</pre>
+      `;
+      document.getElementById("finding-modal").classList.add("open");
+    }
+
+    document.getElementById("m-close").addEventListener("click", () => {
+      document.getElementById("finding-modal").classList.remove("open");
+    });
+    document.getElementById("finding-modal").addEventListener("click", (e) => {
+      if (e.target.id === "finding-modal") {
+        document.getElementById("finding-modal").classList.remove("open");
+      }
+    });
+    ["f-severity", "f-info", "f-type"].forEach(id => document.getElementById(id).addEventListener("change", applyFilter));
+    document.getElementById("f-search").addEventListener("input", applyFilter);
+    document.getElementById("f-reset").addEventListener("click", () => {
+      document.getElementById("f-severity").value = "";
+      document.getElementById("f-info").value = "";
+      document.getElementById("f-type").value = "";
+      document.getElementById("f-search").value = "";
+      applyFilter();
+    });
+    document.getElementById("pg-prev").addEventListener("click", () => { page = Math.max(0, page - 1); renderTable(); });
+    document.getElementById("pg-next").addEventListener("click", () => { page += 1; renderTable(); });
+
+    renderTable();
+  </script>
+</body>
+</html>

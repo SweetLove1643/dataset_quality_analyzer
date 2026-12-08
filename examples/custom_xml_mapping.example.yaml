@@ -1,0 +1,30 @@
+# Example custom XML mapping for non-standard XML exports
+# Embed under input.xml_mapping in your workspace diqp.yaml
+
+input:
+  format: "custom_xml"
+  xml_mapping:
+    root_tag: "annotation"
+    filename_xpath: "file/name"
+    width_xpath: "meta/width"
+    height_xpath: "meta/height"
+    object_xpath: ".//item"
+    class_name_xpath: "label"
+    object_id_xpath: "@id"
+    group_id_xpath: "group_id"
+    deleted_xpath: "deleted"
+    coordinate_mode: "pixel"     # pixel | normalized
+    bbox:
+      format: "xyxy"             # xyxy | xywh | normalized_xyxy | normalized_xywh
+      xmin_xpath: "box/x1"
+      ymin_xpath: "box/y1"
+      xmax_xpath: "box/x2"
+      ymax_xpath: "box/y2"
+    polygon:
+      container_xpath: "poly"
+      point_xpath: "pt"
+      x_xpath: "x"
+      y_xpath: "y"
+      points_string_xpath: null
+      pair_delimiter: ";"
+      coord_delimiter: ","

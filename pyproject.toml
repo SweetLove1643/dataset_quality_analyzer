@@ -1,0 +1,92 @@
+[build-system]
+requires = ["setuptools>=68,<80", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "diqp"
+version = "0.5.0"
+description = "Dataset Intelligence & Quality Platform - read-only computer-vision dataset analysis tool"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "typer>=0.12,<1.0",
+    "rich>=13.7,<15.0",
+    "pydantic>=2.7,<3.0",
+    "PyYAML>=6.0,<7.0",
+    "Pillow>=10.3,<12.0",
+    "lxml>=5.2,<7.0",
+    "numpy>=1.26,<3.0",
+    "jinja2>=3.1,<4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2,<9.0",
+    "pytest-cov>=5.0,<7.0",
+    "ruff>=0.5,<1.0",
+    "mypy>=1.10,<2.0",
+    "types-PyYAML>=6.0,<7.0",
+]
+vision = [
+    "opencv-python-headless>=4.9,<5.0",
+    "imagehash>=4.3,<5.0",
+    "shapely>=2.0,<3.0",
+]
+parquet = [
+    "pandas>=2.2,<3.0",
+    "pyarrow>=16.0,<21.0",
+]
+charts = [
+    "plotly>=5.22,<7.0",
+]
+embeddings = [
+    "torch>=2.3,<3.0",
+    "torchvision>=0.18,<1.0",
+    "scikit-learn>=1.5,<2.0",
+]
+clustering = [
+    "scikit-learn>=1.5,<2.0",
+    "scipy>=1.13,<2.0",
+    "hdbscan>=0.8.33,<1.0",
+]
+analytics = [
+    "scikit-learn>=1.5,<2.0",
+    "scipy>=1.13,<2.0",
+]
+coco = [
+    "pycocotools>=2.0.7,<3.0",
+]
+review = [
+    "fastapi>=0.111,<1.0",
+    "uvicorn>=0.30,<1.0",
+]
+cleanlab = [
+    "cleanlab>=2.6,<3.0",
+]
+
+[project.scripts]
+diqp = "diqp.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+diqp = ["reporting/templates/*.j2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
+ignore = ["E501", "B008"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true
