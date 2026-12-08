@@ -214,19 +214,41 @@
     .rec-card ul { margin: 4px 0 8px 18px; padding: 0; }
     .crop-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-      gap: 10px;
-      margin-top: 10px;
+      grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
     }
     .crop-card {
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 8px;
-      background: #f8fafc;
+      padding: 10px;
+      background: #fcfdff;
       font-size: 0.76rem;
-      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      cursor: pointer;
+      transition: border-color 0.15s, box-shadow 0.15s;
     }
-    .crop-card img { max-width: 100%; max-height: 110px; border-radius: 4px; object-fit: contain; }
+    .crop-card:hover { border-color: var(--accent); box-shadow: 0 4px 12px rgba(37, 99, 235, 0.12); }
+    .crop-card img { width: 100%; height: 124px; border-radius: 4px; object-fit: contain; background: #0f172a; }
+    .path-cell { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; word-break: break-all; }
+    .copy-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3px 5px;
+      border: 1px solid #cbd5e1;
+      border-radius: 5px;
+      background: #ffffff;
+      color: #475569;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .copy-btn:hover { background: #eff6ff; color: var(--accent); border-color: var(--accent); }
+    .copy-btn.copied { background: #ecfdf5; color: #059669; border-color: #10b981; }
+    .modal-split { display: grid; grid-template-columns: minmax(170px, 240px) 1fr; gap: 14px; align-items: start; margin: 10px 0; }
+    .modal-split img { width: 100%; max-height: 360px; object-fit: contain; border-radius: 8px; border: 1px solid var(--border); background: #0f172a; }
     pre.code-block {
       background: #0f172a;
       color: #e2e8f0;
@@ -251,7 +273,7 @@
     .modal-backdrop.open { display: flex; }
     .modal {
       background: #ffffff;
-      max-width: 780px;
+      max-width: 960px;
       width: 100%;
       max-height: 90vh;
       overflow-y: auto;
@@ -259,7 +281,7 @@
       padding: 20px 24px;
       box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
     }
-    .modal img.thumb { max-width: 100%; max-height: 280px; border-radius: 8px; border: 1px solid var(--border); margin: 10px 0; }
+    .modal img.thumb { max-width: 100%; max-height: 360px; border-radius: 8px; border: 1px solid var(--border); margin: 10px 0; background: #0f172a; }
     .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 0.85rem; }
   </style>
 </head>
@@ -339,6 +361,19 @@
           <div class="sub">{{ t.kpi_crit_high_fmt.format(c=sev.critical, h=sev.high) }}</div>
         </div>
       </div>
+
+      {% if debug_visuals.get('total_images_rendered', 0) > 0 %}
+      <div class="banner">
+        <strong>{{ t.debug_folder_title }}:</strong>
+        <span class="path-cell">
+          <code>{{ debug_visuals.get('root_dir') }}</code>
+          <button type="button" class="copy-btn" data-copy="{{ debug_visuals.get('root_dir') }}" title="{{ t.copy_path }}" aria-label="{{ t.copy_path }}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+        </span>
+        ({{ debug_visuals.get('total_images_rendered', 0) }} ảnh | <code>{{ debug_visuals.get('by_category', {}) }}</code>)
+      </div>
+      {% endif %}
 
       <div class="grid-2">
         <div class="card">
@@ -764,8 +799,11 @@
         <h2>{{ t.sec_emb }}</h2>
         {% if summary.embeddings %}
         <div class="banner">
+          <strong>{{ t.bbox_scope_banner }}</strong><br/>
           Encoder: <strong>{{ summary.embeddings.encoder.name }}</strong> (rev={{ summary.embeddings.encoder.revision }},
-          dim={{ summary.embeddings.encoder.embedding_dim }}, device={{ summary.embeddings.encoder.device }}).
+          dim={{ summary.embeddings.encoder.embedding_dim }}, device={{ summary.embeddings.encoder.device }},
+          scope={{ (summary.clustering or {}).get('clustering_scope', 'bbox_object_crop') }},
+          bbox_padding={{ summary.embeddings.get('object_padding_ratio', 0.10) }}).
           {{ t.emb_disclaimer }}
         </div>
         <table>
@@ -777,6 +815,27 @@
             <tr><th>{{ t.lbl_cross_cand }}</th><td>{{ (summary.cross_class or {}).get('possible_class_inconsistency_candidates', 0) }}</td></tr>
           </tbody>
         </table>
+
+        {% if class_clusters %}
+        <h3>{{ t.sec_bbox_clusters }}</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Class</th><th>BBoxes</th><th>Method</th><th>Clusters</th><th>Outliers (-1)</th><th>Median kNN Cosine Dist</th></tr></thead>
+            <tbody>
+              {% for cc in class_clusters %}
+              <tr>
+                <td><strong>{{ cc.class_name }}</strong></td>
+                <td>{{ cc.object_count }}</td>
+                <td><code>{{ cc.get('clustering_method', cc.get('reason', '-')) }}</code></td>
+                <td>{{ cc.get('cluster_count', 0) }}</td>
+                <td>{{ cc.get('noise_count', 0) }}</td>
+                <td>{{ cc.get('median_knn_cosine_distance', '-') }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
 
         {% if cross_class_data.get('top_similar_class_pairs') %}
         <h3>{{ t.sec_cross_pairs }}</h3>
@@ -798,17 +857,30 @@
         </div>
         {% endif %}
 
-        {% if crop_thumbnails %}
-        <h3>{{ t.sec_crop_gallery }} ({{ crop_thumbnails | length }})</h3>
-        <div class="crop-grid">
-          {% for oid, rel in crop_thumbnails.items() %}
-          {% if loop.index <= 30 %}
-          <div class="crop-card">
-            <img src="{{ rel }}" alt="{{ oid }}" />
-            <div><code>{{ oid }}</code></div>
-          </div>
-          {% endif %}
-          {% endfor %}
+        {% if crop_details %}
+        <h3>{{ t.sec_crop_gallery }} ({{ crop_details | length }})</h3>
+        <div class="filters">
+          <select id="c-class">
+            <option value="">{{ t.crop_all_cls }}</option>
+            {% for cc_name in crop_classes %}
+            <option value="{{ cc_name }}">{{ cc_name }}</option>
+            {% endfor %}
+          </select>
+          <select id="c-type">
+            <option value="">{{ t.crop_all_types }}</option>
+            {% for ct_name in crop_types %}
+            <option value="{{ ct_name }}">{{ ct_name }}</option>
+            {% endfor %}
+          </select>
+          <input id="c-search" type="search" placeholder="{{ t.crop_search_ph }}" style="min-width: 240px;" />
+          <span id="c-count" style="font-size: 0.85rem; color: var(--muted);"></span>
+        </div>
+        <div style="font-size:0.82rem; color: var(--muted);">{{ t.crop_click_hint }}</div>
+        <div id="crop-gallery-grid" class="crop-grid"></div>
+        <div class="pager">
+          <button id="cg-prev" type="button" class="btn">{{ t.btn_prev }}</button>
+          <span id="cg-info"></span>
+          <button id="cg-next" type="button" class="btn">{{ t.btn_next }}</button>
         </div>
         {% endif %}
         {% else %}
@@ -896,6 +968,18 @@
     <section id="tab-integrity" class="tab-panel">
       <div class="card">
         <h2>{{ t.sec_findings }}</h2>
+        {% if debug_visuals.get('total_images_rendered', 0) > 0 %}
+        <div class="banner">
+          <strong>{{ t.debug_folder_title }}:</strong> {{ t.debug_folder_note }}<br/>
+          <span class="path-cell">
+            <code>{{ debug_visuals.get('root_dir') }}</code>
+            <button type="button" class="copy-btn" data-copy="{{ debug_visuals.get('root_dir') }}" title="{{ t.copy_path }}" aria-label="{{ t.copy_path }}">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+          </span>
+          ({{ debug_visuals.get('total_images_rendered', 0) }} ảnh | CSV: <code>{{ debug_visuals.get('index_csv') }}</code>)
+        </div>
+        {% endif %}
         <div class="filters">
           <select id="f-severity">
             <option value="">{{ t.all_sev }}</option>
@@ -1004,9 +1088,18 @@
             <thead><tr><th>#</th><th>{{ t.col_img_path }}</th><th>Source</th><th>Score</th><th>Signals</th><th>{{ t.col_explain }}</th></tr></thead>
             <tbody>
               {% for it in items[:25] %}
+              {% set img_info = summary.get('image_paths', {}).get(it.image_id, {}) %}
+              {% set copy_target = img_info.get('absolute_path') or it.relative_path %}
               <tr>
                 <td>#{{ it.rank }}</td>
-                <td>{{ it.relative_path }}</td>
+                <td>
+                  <span class="path-cell">
+                    <span>{{ it.relative_path }}</span>
+                    <button type="button" class="copy-btn" data-copy="{{ copy_target }}" title="{{ t.copy_path }}" aria-label="{{ t.copy_path }}">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    </button>
+                  </span>
+                </td>
                 <td>{{ it.source_group }}</td>
                 <td>{{ it.score }}</td>
                 <td><code>{{ it.signals | join(', ') }}</code></td>
@@ -1070,10 +1163,60 @@
   <script>
     const FINDINGS = {{ findings_json | safe }};
     const THUMBNAILS = {{ thumbnails_json | safe }};
+    const DEBUG_BY_FINDING = {{ debug_by_finding_json | safe }};
+    const DEBUG_BY_IMAGE = {{ debug_by_image_json | safe }};
+    const IMAGE_PATHS = {{ image_paths_json | safe }};
+    const CROP_DETAILS = {{ crop_details_json | safe }};
     const I18N = {{ i18n_js_json | safe }};
     const PAGE_SIZE = 50;
+    const CROP_PAGE_SIZE = 36;
     let filtered = FINDINGS.slice();
     let page = 0;
+    let cropFiltered = CROP_DETAILS.slice();
+    let cropPage = 0;
+
+    const COPY_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+    const CHECK_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
+
+    function copyText(text, btn) {
+      if (!text) return;
+      const done = () => {
+        if (!btn) return;
+        btn.classList.add("copied");
+        btn.innerHTML = CHECK_SVG;
+        btn.title = I18N.copied || "Copied";
+        setTimeout(() => {
+          btn.classList.remove("copied");
+          btn.innerHTML = COPY_SVG;
+          btn.title = I18N.copy_path || "Copy path";
+        }, 1500);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      } else {
+        fallbackCopy(text, done);
+      }
+    }
+
+    function fallbackCopy(text, cb) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch (_) {}
+      document.body.removeChild(ta);
+      cb();
+    }
+
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest(".copy-btn");
+      if (btn) {
+        e.stopPropagation();
+        copyText(btn.dataset.copy || "", btn);
+      }
+    });
 
     function activateTab(tabName) {
       document.querySelectorAll(".tab-btn").forEach(b => {
@@ -1137,36 +1280,60 @@
         return;
       }
 
-      tbody.innerHTML = slice.map((f, idx) => `
+      tbody.innerHTML = slice.map((f, idx) => {
+        const imgRec = f.image_id ? IMAGE_PATHS[f.image_id] : null;
+        const copyTarget = (imgRec && imgRec.absolute_path) || f.image_path || f.source_file || "";
+        const dispPath = f.image_path || f.source_file || "-";
+        return `
         <tr class="clickable" data-idx="${page * PAGE_SIZE + idx}">
           <td><span class="pill sev-${esc(f.severity)}">${esc(f.severity_label || f.severity)}</span></td>
           <td><span class="info-chip info-${esc(f.info_category)}">${esc(f.info_category_label || f.info_category)}</span></td>
           <td><code>${esc(f.type)}</code></td>
-          <td>${esc(f.image_path || f.source_file || "-")}</td>
+          <td>
+            <span class="path-cell">
+              <span>${esc(dispPath)}</span>
+              ${copyTarget ? `<button type="button" class="copy-btn" data-copy="${esc(copyTarget)}" title="${esc(I18N.copy_path)}" aria-label="${esc(I18N.copy_path)}">${COPY_SVG}</button>` : ""}
+            </span>
+          </td>
           <td>${esc(f.class_name || "-")}</td>
           <td>${esc(f.explanation)}</td>
         </tr>
-      `).join("");
+      `;}).join("");
 
       tbody.querySelectorAll("tr.clickable").forEach(tr => {
-        tr.addEventListener("click", () => openModal(filtered[Number(tr.dataset.idx)]));
+        tr.addEventListener("click", (e) => {
+          if (e.target.closest(".copy-btn")) return;
+          openModal(filtered[Number(tr.dataset.idx)]);
+        });
       });
     }
 
     function openModal(f) {
       document.getElementById("m-title").textContent = `${f.type} (${f.severity_label || f.severity})`;
-      const thumb = f.image_id && THUMBNAILS[f.image_id]
-        ? `<img class="thumb" src="${esc(THUMBNAILS[f.image_id])}" alt="Thumbnail for ${esc(f.image_path)}" />`
-        : "";
+      const dbgSrc = (f.finding_id && DEBUG_BY_FINDING[f.finding_id]) || (f.image_id && DEBUG_BY_IMAGE[f.image_id]);
+      const thumbSrc = f.image_id && THUMBNAILS[f.image_id];
+      let mediaHtml = "";
+      if (dbgSrc) {
+        mediaHtml = `<div><strong>${esc(I18N.debug_img_label)}</strong><br/><img class="thumb" src="${esc(dbgSrc)}" alt="${esc(f.image_path)}" /></div>`;
+      } else if (thumbSrc) {
+        mediaHtml = `<div><strong>${esc(I18N.raw_thumb_label)}</strong><br/><img class="thumb" src="${esc(thumbSrc)}" alt="${esc(f.image_path)}" /></div>`;
+      }
+      const imgRec = f.image_id ? IMAGE_PATHS[f.image_id] : null;
+      const absPath = (imgRec && imgRec.absolute_path) || f.image_path || "";
       document.getElementById("m-body").innerHTML = `
         <p><span class="pill sev-${esc(f.severity)}">${esc(f.severity_label || f.severity)}</span>
            <span class="info-chip info-${esc(f.info_category)}">${esc(f.info_category_label || f.info_category)}</span>
            ${esc(I18N.modal_confidence)}: <strong>${esc(f.confidence)}</strong></p>
-        ${thumb}
+        ${mediaHtml}
         <table>
           <tbody>
             <tr><th>${esc(I18N.modal_finding_id)}</th><td><code>${esc(f.finding_id)}</code></td></tr>
-            <tr><th>${esc(I18N.col_img_path)}</th><td>${esc(f.image_path || "-")}</td></tr>
+            <tr><th>${esc(I18N.col_img_path)}</th><td>
+              <span class="path-cell">
+                <code>${esc(absPath || "-")}</code>
+                ${absPath ? `<button type="button" class="copy-btn" data-copy="${esc(absPath)}" title="${esc(I18N.copy_path)}" aria-label="${esc(I18N.copy_path)}">${COPY_SVG}</button>` : ""}
+              </span>
+            </td></tr>
             <tr><th>${esc(I18N.modal_source_file)}</th><td>${esc(f.source_file || "-")} ${f.source_line ? `(line ${esc(f.source_line)})` : ""}</td></tr>
             <tr><th>${esc(I18N.modal_obj_cls)}</th><td>${esc(f.object_id || "-")} / ${esc(f.class_name || "-")}</td></tr>
             <tr><th>${esc(I18N.col_explain)}</th><td>${esc(f.explanation)}</td></tr>
@@ -1176,6 +1343,108 @@
         </table>
         <h3>${esc(I18N.modal_evidence)}</h3>
         <pre class="code-block">${esc(JSON.stringify(f.evidence, null, 2))}</pre>
+      `;
+      document.getElementById("finding-modal").classList.add("open");
+    }
+
+    function applyCropFilter() {
+      const clsSel = document.getElementById("c-class");
+      if (!clsSel) return;
+      const cls = clsSel.value;
+      const ftype = document.getElementById("c-type").value;
+      const q = document.getElementById("c-search").value.trim().toLowerCase();
+      cropFiltered = CROP_DETAILS.filter(c => {
+        if (cls && c.class_name !== cls) return false;
+        if (ftype && c.primary_finding_type !== ftype && !(c.finding_types || []).includes(ftype)) return false;
+        if (q) {
+          const hay = [c.image_relative_path, c.image_absolute_path, c.object_id, c.class_name, c.primary_finding_type]
+            .filter(Boolean).join(" ").toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      cropPage = 0;
+      renderCropGallery();
+    }
+
+    function renderCropGallery() {
+      const grid = document.getElementById("crop-gallery-grid");
+      if (!grid) return;
+      const total = cropFiltered.length;
+      const maxPage = Math.max(0, Math.ceil(total / CROP_PAGE_SIZE) - 1);
+      cropPage = Math.min(cropPage, maxPage);
+      const slice = cropFiltered.slice(cropPage * CROP_PAGE_SIZE, (cropPage + 1) * CROP_PAGE_SIZE);
+
+      document.getElementById("c-count").textContent = I18N.matching_fmt.replace("{n}", String(total));
+      document.getElementById("cg-info").textContent = I18N.page_fmt
+        .replace("{p}", String(total === 0 ? 0 : cropPage + 1))
+        .replace("{m}", String(total === 0 ? 0 : maxPage + 1));
+      document.getElementById("cg-prev").disabled = cropPage <= 0;
+      document.getElementById("cg-next").disabled = cropPage >= maxPage;
+
+      if (slice.length === 0) {
+        grid.innerHTML = `<div style="color:#64748b; padding:12px;">${esc(I18N.crop_empty)}</div>`;
+        return;
+      }
+
+      grid.innerHTML = slice.map((c, idx) => {
+        const copyVal = c.image_absolute_path || c.image_relative_path || "";
+        return `
+        <div class="crop-card" data-cidx="${cropPage * CROP_PAGE_SIZE + idx}">
+          <img src="${esc(c.crop_rel_path)}" alt="${esc(c.object_id)}" loading="lazy" />
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+            <span class="info-chip">${esc(c.class_name)}</span>
+            <span style="color:#64748b;">${esc(c.bbox_wh)} px</span>
+          </div>
+          <div><code style="font-size:0.71rem;">${esc(c.primary_finding_type)}</code></div>
+          <div class="path-cell" style="justify-content:space-between; border-top:1px solid #e2e8f0; padding-top:4px;">
+            <span title="${esc(copyVal)}" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(c.image_relative_path || "-")}</span>
+            ${copyVal ? `<button type="button" class="copy-btn" data-copy="${esc(copyVal)}" title="${esc(I18N.copy_path)}" aria-label="${esc(I18N.copy_path)}">${COPY_SVG}</button>` : ""}
+          </div>
+        </div>
+      `;}).join("");
+
+      grid.querySelectorAll(".crop-card").forEach(card => {
+        card.addEventListener("click", (e) => {
+          if (e.target.closest(".copy-btn")) return;
+          openCropModal(cropFiltered[Number(card.dataset.cidx)]);
+        });
+      });
+    }
+
+    function openCropModal(c) {
+      if (!c) return;
+      document.getElementById("m-title").textContent = `${I18N.bbox_detail_title} — ${c.class_name} (${c.object_id})`;
+      const fullImg = c.debug_image_rel_path || (c.image_id && THUMBNAILS[c.image_id]) || "";
+      const absImg = c.image_absolute_path || c.image_relative_path || "";
+      document.getElementById("m-body").innerHTML = `
+        <p><span class="pill sev-${esc(c.severity || "info")}">${esc(c.severity_label || c.severity || "info")}</span>
+           <code>${esc(c.primary_finding_type)}</code>
+           ${c.nearest_other_class ? ` &rarr; nearest class: <strong>${esc(c.nearest_other_class)}</strong>` : ""}</p>
+        <div class="modal-split">
+          <div>
+            <strong>BBox Crop (${esc(c.bbox_wh)} px)</strong>
+            <img src="${esc(c.crop_rel_path)}" alt="${esc(c.object_id)}" />
+          </div>
+          <div>
+            <strong>${esc(c.debug_image_rel_path ? I18N.debug_img_label : I18N.raw_thumb_label)}</strong>
+            ${fullImg ? `<img src="${esc(fullImg)}" alt="${esc(c.image_relative_path)}" />` : ""}
+          </div>
+        </div>
+        <table>
+          <tbody>
+            <tr><th>${esc(I18N.col_img_path)}</th><td>
+              <span class="path-cell">
+                <code>${esc(absImg || "-")}</code>
+                ${absImg ? `<button type="button" class="copy-btn" data-copy="${esc(absImg)}" title="${esc(I18N.copy_path)}" aria-label="${esc(I18N.copy_path)}">${COPY_SVG}</button>` : ""}
+              </span>
+            </td></tr>
+            <tr><th>${esc(I18N.modal_source_file)}</th><td>${esc(c.source_file || "-")}</td></tr>
+            <tr><th>BBox [x1,y1,x2,y2]</th><td><code>${esc(JSON.stringify(c.bbox_xyxy))}</code></td></tr>
+            <tr><th>${esc(I18N.col_explain)}</th><td>${esc(c.explanation || "-")}</td></tr>
+            ${c.debug_image_abs_path ? `<tr><th>Debug Visual File</th><td><code>${esc(c.debug_image_abs_path)}</code></td></tr>` : ""}
+          </tbody>
+        </table>
       `;
       document.getElementById("finding-modal").classList.add("open");
     }
@@ -1199,6 +1468,14 @@
     });
     document.getElementById("pg-prev").addEventListener("click", () => { page = Math.max(0, page - 1); renderTable(); });
     document.getElementById("pg-next").addEventListener("click", () => { page += 1; renderTable(); });
+
+    if (document.getElementById("c-class")) {
+      ["c-class", "c-type"].forEach(id => document.getElementById(id).addEventListener("change", applyCropFilter));
+      document.getElementById("c-search").addEventListener("input", applyCropFilter);
+      document.getElementById("cg-prev").addEventListener("click", () => { cropPage = Math.max(0, cropPage - 1); renderCropGallery(); });
+      document.getElementById("cg-next").addEventListener("click", () => { cropPage += 1; renderCropGallery(); });
+      renderCropGallery();
+    }
 
     renderTable();
   </script>

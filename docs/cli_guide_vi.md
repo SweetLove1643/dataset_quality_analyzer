@@ -49,6 +49,8 @@ diqp analyze .\dataset -w .\workspace --mode standard --with-split-report --lang
 - `--device auto | cpu | cuda`: Chọn thiết bị cho bước Embedding (`full-check` / `select-unlabeled`).
 - `--embedding-model local_stats_v1 | dinov2_vits14 | dinov2_vitb14`: Chọn bộ trích xuất đặc trưng (`local_stats_v1` chạy CPU sẵn có; `dinov2_*` chạy GPU/CPU khi đã có PyTorch & weights local).
 - `--batch-size N`: Kích thước batch khi trích xuất Embedding (tăng lên `32`/`64` khi chạy GPU).
+- `--bbox-padding RATIO`: Tỷ lệ nới viền quanh từng BBox crop cho Modules D/E/F (`0.0` = cắt sát BBox gốc, mặc định `0.10`).
+- `--no-debug-visuals`: Tắt bước vẽ ảnh kiểm tra vào thư mục `debug_visuals/` nếu cần tiết kiệm dung lượng ổ cứng.
 - `--max-images N`: Chỉ lấy mẫu tối đa `N` ảnh đầu tiên để chạy thử nhanh.
 - `--metadata-csv PATH`: File CSV metadata ngoài (camera, ca chụp, người gán nhãn...) khớp theo `relative_path` hoặc `image_id`.
 - `--predictions`, `-p`: File COCO/DIQP JSON hoặc thư mục YOLO `.txt` chứa dự đoán mô hình để kiểm toán nhãn.
@@ -61,7 +63,8 @@ diqp analyze .\dataset -w .\workspace --mode standard --with-split-report --lang
 - `Images: 804 (readable=804) | Objects: 6415 | Classes: 2`: Số ảnh giải mã được, tổng số box/polygon và số lớp nhãn.
 - `Split status: not_provided | present | ambiguous`: Dataset chưa chia tập (`not_provided` vẫn phân tích bình thường), đã chia (`present`), hoặc tên thư mục dễ gây nhầm (`ambiguous`).
 - `Findings: total=... | critical=..., high=..., medium=..., low=..., info=...`: Số phát hiện theo mức độ ưu tiên (`severity`).
-- `Training readiness: 82.6% (grade=B, verdict=ready_with_caveats, can_train=True)`: Chỉ số chất lượng tổng hợp dựa trên 6 nhóm tiêu chí minh bạch + kết luận khả năng training (chi tiết giải thích và siêu tham số gợi ý cho `YOLO`, `YOLO+SAHI`, `RF-DETR`, `RT-DETR`, `YOLOv9`, `Faster R-CNN` nằm ở tab **Đánh giá & Gợi ý Training** trong `report/index.html`).
+- `Training readiness: ...%`: Chỉ số chất lượng tổng hợp dựa trên 6 nhóm tiêu chí minh bạch + kết luận khả năng training (tab **Đánh giá & Gợi ý Training** trong `report/index.html`).
+- `Debug visuals: <N> annotated image(s) -> ...\debug_visuals`: Thư mục chứa ảnh đã vẽ sẵn BBox bất thường theo từng thư mục con (`cross_class_inconsistency/`, `visual_outliers/`, `duplicate_and_overlap_boxes/`, `geometry_anomalies/`, `model_disagreements/`, `empty_annotations/`, `near_duplicates/`), kèm `index.csv` và dải phóng to `#1..#6` cho box nhỏ. *(Modules E & F phân cụm trực tiếp trên từng BBox crop `object_embeddings`, không phân cụm trên toàn ảnh.)*
 - `Cleanlab status: not_installed | completed`: Báo trạng thái bộ kiểm tra Cleanlab tùy chọn (`not_installed` nếu chưa cài `cleanlab`, thuật toán Hungarian của DIQP vẫn chạy bình thường).
 
 ---

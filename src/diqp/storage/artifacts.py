@@ -200,6 +200,8 @@ def save_run_artifacts(
     analysis_mode: str = "full",
     training_readiness: dict[str, Any] | None = None,
     split_report: dict[str, Any] | None = None,
+    debug_visuals: dict[str, Any] | None = None,
+    crop_thumbnail_details: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Persist all run artifacts cleanly inside `run_dir`."""
     save_config(config, run_dir / "config.resolved.yaml")
@@ -482,6 +484,20 @@ def save_run_artifacts(
         info_cat_counts[f.info_category.value] = info_cat_counts.get(f.info_category.value, 0) + 1
         type_counts[f.type] = type_counts.get(f.type, 0) + 1
 
+    debug_summary = None
+    if debug_visuals is not None:
+        debug_summary = {
+            k: v for k, v in debug_visuals.items() if k != "entries"
+        }
+
+    image_paths_map = {
+        img.image_id: {
+            "relative_path": img.relative_path,
+            "absolute_path": img.absolute_path,
+        }
+        for img in dataset.images
+    }
+
     total_imgs = len(dataset.images)
     parsed_clean = sum(1 for img in dataset.images if img.readable)
     summary_payload: dict[str, Any] = {
@@ -530,6 +546,9 @@ def save_run_artifacts(
         "modules": [m.model_dump(mode="json") for m in manifest.modules],
         "thumbnails": thumbnail_map,
         "crop_thumbnails": crop_thumbnails or {},
+        "crop_thumbnail_details": crop_thumbnail_details or [],
+        "debug_visuals": debug_summary,
+        "image_paths": image_paths_map,
         "overlays": overlay_map or {},
         "exports": {
             "parquet_written": parquet_written,
@@ -537,9 +556,10 @@ def save_run_artifacts(
             "thumbnails_generated": len(thumbnail_map),
             "crop_thumbnails_generated": len(crop_thumbnails or {}),
             "overlays_generated": len(overlay_map or {}),
+            "debug_visuals_generated": int((debug_visuals or {}).get("total_images_rendered", 0)),
         },
         "known_limitations": [
-            "DIQP v0.5 includes structural validation (A), statistics (B), duplicates/leakage (C), embeddings (D), clustering (E), cross-class similarity (F), geometry (G), segmentation (H), coverage (I), domain bias (J), policy consistency (K), optional model-assisted audit (L), multi-queue hard-example mining (M), active learning shortlist (N), run comparison (O), and evaluation evidence validation (P).",
+            "DIQP v0.7 includes structural validation (A), statistics (B), duplicates/leakage (C), BBox & image embeddings (D), clustering (E), cross-class similarity (F), geometry (G), segmentation (H), coverage (I), domain bias (J), policy consistency (K), optional model-assisted audit (L), multi-queue hard-example mining (M), active learning shortlist (N), run comparison (O), evaluation evidence validation (P), Training Readiness, and annotated debug_visuals.",
             "Visual brightness/blur attributes are measured pixel estimates unless supplied via --metadata-csv.",
             "Model disagreements and embedding-similarity outliers are heuristic/model review signals rather than ground truth.",
             "This tool is strictly read-only with respect to source datasets and does not perform repairs, relabeling, splitting, or model training.",

@@ -412,6 +412,9 @@ class PrivacyConfig(BaseModel):
     store_thumbnails: bool = True
     thumbnail_max_size: int = Field(default=320, ge=32, le=2048)
     max_thumbnails: int = Field(default=500, ge=0)
+    store_debug_visuals: bool = True
+    max_debug_visuals_per_category: int = Field(default=80, ge=0)
+    debug_visual_max_dim: int = Field(default=1280, ge=320, le=4096)
 
 
 class DiqpConfig(BaseModel):

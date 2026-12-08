@@ -31,6 +31,6 @@ DIQP (`diqp`) is structured into strictly isolated, read-only ingestion, analysi
 
 ## Storage & Review Layer
 
-- **Immutable Run Directory (`src/diqp/storage/artifacts.py`):** Each run writes under `workspace/runs/<run_id>/` with `manifest.json`, `config.resolved.yaml`, `summary.json`, `findings.jsonl`, CSV statistics, and `report/index.html`.
+- **Immutable Run Directory (`src/diqp/storage/artifacts.py`):** Each run writes under `workspace/runs/<run_id>/` with `manifest.json`, `config.resolved.yaml`, `summary.json`, `findings.jsonl`, `training_readiness.json`, CSV statistics, `thumbnails/crops/`, `debug_visuals/` (annotated frames + `index.json`/`index.csv` generated read-only by `src/diqp/reporting/debug_visualizer.py`), and `report/index.html`.
 - **SQLite Project DB & Embedding Cache (`src/diqp/storage/database.py`, `cache.py`):** Tracks run history, user review decisions/notes (`diqp.sqlite`), and WAL-mode embedding BLOB cache (`cache/embeddings.sqlite`).
 - **Offline HTML & FastAPI Review UI (`src/diqp/reporting/`, `src/diqp/review/server.py`):** Pure static inline-SVG HTML (Vietnamese default, English optional) and localhost FastAPI UI with zero source-mutation actions.

@@ -1,9 +1,10 @@
-# DIQP — Dataset Intelligence & Quality Platform (`v0.5.0`)
+# DIQP — Dataset Intelligence & Quality Platform (`v0.7.0`)
 
 **DIQP (`diqp`)** is a local-first, **strictly read-only**, informational quality analysis platform for computer-vision datasets. It inspects source datasets without ever modifying, renaming, moving, relabeling, splitting, or deleting source files, and writes all configuration, caches, SQLite state, exports, training-readiness assessments, and offline HTML reports to a separate workspace directory.
 
 - **3 Analysis Levels + Single-Command Shortcuts:** Run `quick-check` (fast structural + stats), `standard-check` (balanced CPU-friendly diagnostics without embeddings), or `full-check` (one-command complete pipeline + optional split planning / active learning).
 - **Training Readiness & Model Advisor Page:** Every report includes a transparent `0–100%` quality breakdown, trainability verdict (`blocked` / `needs_cleanup` / `ready_with_caveats` / `ready`), and tailored model/hyperparameter starter recommendations (`YOLO all versions`, `YOLO+SAHI`, `RF-DETR`, `RT-DETR`, `YOLOv9`, `Faster R-CNN`, `YOLO-Seg`, `Mask2Former`).
+- **Per-BBox Visual Clustering & Annotated `debug_visuals/` Folder (`v0.7.0`):** Modules E & F cluster directly on individual **BBox object crops** (`--bbox-padding`, default `0.10`), render an interactive crop gallery with one-click copy-path icons, and export annotated full-frame images + zoomed tiny-object inset strips under `run_dir/debug_visuals/` (`--no-debug-visuals` to disable).
 - **Vietnamese HTML Reports by Default (`--lang vi`):** Generated `report/index.html` reports default to Vietnamese with standard technical terms preserved (switchable cleanly back via `--lang en`).
 - **Vietnamese User Guides:**
   - [Hướng dẫn nhanh CLI Tiếng Việt](docs/cli_guide_vi.md)

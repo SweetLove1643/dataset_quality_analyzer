@@ -46,6 +46,10 @@ from diqp.core.schemas import (
     ModuleExecutionStatus,
     SplitStatus,
 )
+from diqp.reporting.debug_visualizer import (
+    build_crop_thumbnail_details,
+    generate_debug_visualizations,
+)
 from diqp.reporting.renderer import render_html_report
 from diqp.storage.artifacts import (
     create_run_dir,
@@ -425,7 +429,7 @@ def _execute_pipeline(
             )
         )
 
-        all_crop_ids = list(dict.fromkeys([*clus_crops, *cross_crops]))
+        all_crop_ids = list(dict.fromkeys([*cross_crops, *clus_crops]))
         crop_thumbnails = generate_candidate_crop_thumbnails(run_dir, dataset, all_crop_ids, config)
     else:
         modules.append(
@@ -741,6 +745,11 @@ def _execute_pipeline(
     if include_split_report:
         split_report_payload = build_split_report(dataset, dup_payload)
 
+    debug_visuals = generate_debug_visualizations(run_dir, dataset, findings, config)
+    crop_thumbnail_details = build_crop_thumbnail_details(
+        dataset, findings, crop_thumbnails, debug_visuals
+    )
+
     has_critical = any(f.severity.value == "critical" for f in findings)
     manifest = build_run_manifest(
         run_id=run_id,
@@ -785,6 +794,8 @@ def _execute_pipeline(
         analysis_mode=analysis_mode if run_statistics else "scan",
         training_readiness=training_readiness,
         split_report=split_report_payload,
+        debug_visuals=debug_visuals,
+        crop_thumbnail_details=crop_thumbnail_details,
     )
 
     with ProjectDatabase(resolved_ws / "diqp.sqlite") as db:

@@ -19,7 +19,7 @@ from diqp.reporting.charts import (
     svg_size_buckets_chart,
     svg_source_group_chart,
 )
-from diqp.reporting.i18n import I18N, localize_report_data
+from diqp.reporting.i18n import I18N, localize_crop_details, localize_report_data
 from diqp.storage.artifacts import load_run_artifacts
 
 _TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
@@ -129,6 +129,39 @@ def render_html_report(run_dir: Path, *, lang: str = "vi") -> Path:
     finding_types = sorted({str(f.get("type", "")) for f in findings if f.get("type")})
     findings_json = json.dumps(findings).replace("</", "<\\/")
     thumbnails_json = json.dumps(summary.get("thumbnails", {})).replace("</", "<\\/")
+
+    debug_visuals = summary.get("debug_visuals") or {}
+    debug_by_finding_json = json.dumps(debug_visuals.get("by_finding_id", {})).replace("</", "<\\/")
+    debug_by_image_json = json.dumps(debug_visuals.get("by_image_id", {})).replace("</", "<\\/")
+    image_paths_json = json.dumps(summary.get("image_paths", {})).replace("</", "<\\/")
+
+    raw_crop_details = summary.get("crop_thumbnail_details")
+    if not raw_crop_details and summary.get("crop_thumbnails"):
+        raw_crop_details = [
+            {
+                "object_id": oid,
+                "crop_rel_path": rel,
+                "debug_image_rel_path": None,
+                "image_relative_path": "-",
+                "image_absolute_path": "",
+                "source_file": "",
+                "class_name": "-",
+                "bbox_xyxy": None,
+                "bbox_wh": "-",
+                "finding_types": [],
+                "primary_finding_type": "candidate_crop",
+                "severity": "info",
+                "nearest_other_class": None,
+                "explanation": "",
+            }
+            for oid, rel in summary.get("crop_thumbnails", {}).items()
+        ]
+    crop_details = localize_crop_details(lang, raw_crop_details or [])
+    crop_details_json = json.dumps(crop_details).replace("</", "<\\/")
+    crop_classes = sorted({str(c.get("class_name", "")) for c in crop_details if c.get("class_name") and c.get("class_name") != "-"})
+    crop_types = sorted({str(c.get("primary_finding_type", "")) for c in crop_details if c.get("primary_finding_type")})
+    class_clusters = clusters_data.get("classes", [])
+
     i18n_js_json = json.dumps(
         {
             "no_match": t["no_match"],
@@ -143,6 +176,12 @@ def render_html_report(run_dir: Path, *, lang: str = "vi") -> Path:
             "col_explain": t["col_explain"],
             "modal_limits": t["modal_limits"],
             "modal_action": t["modal_action"],
+            "copy_path": t["copy_path"],
+            "copied": t["copied"],
+            "debug_img_label": t["debug_img_label"],
+            "raw_thumb_label": t["raw_thumb_label"],
+            "crop_empty": t["crop_empty"],
+            "bbox_detail_title": t["bbox_detail_title"],
         }
     ).replace("</", "<\\/")
 
@@ -164,6 +203,15 @@ def render_html_report(run_dir: Path, *, lang: str = "vi") -> Path:
         finding_types=finding_types,
         findings_json=findings_json,
         thumbnails_json=thumbnails_json,
+        debug_visuals=debug_visuals,
+        debug_by_finding_json=debug_by_finding_json,
+        debug_by_image_json=debug_by_image_json,
+        image_paths_json=image_paths_json,
+        crop_details=crop_details,
+        crop_details_json=crop_details_json,
+        crop_classes=crop_classes,
+        crop_types=crop_types,
+        class_clusters=class_clusters,
         i18n_js_json=i18n_js_json,
         config_raw=artifacts.config_raw,
         duplicate_groups=duplicate_groups,

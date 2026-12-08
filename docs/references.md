@@ -3,7 +3,7 @@
 **Last verified:** `2026-12-08`
 **Python runtime:** `3.11.9` (project-local `.venv`)
 
-## Installed Core, Analytics, Review & Dev Packages (`v0.5.0`)
+## Installed Core, Analytics, Review & Dev Packages (`v0.7.0`)
 
 | Package | Version | Role in DIQP | Primary Documentation |
 |---|---|---|---|

@@ -287,6 +287,7 @@ def scan(
     split: str | None = typer.Option(None, "--split", help="Filter images to a specific split (requires existing splits)."),
     report: bool = typer.Option(False, "--report/--no-report", help="Also generate HTML report."),
     no_thumbnails: bool = typer.Option(False, "--no-thumbnails", help="Disable thumbnail generation."),
+    no_debug_visuals: bool = typer.Option(False, "--no-debug-visuals", help="Disable annotated debug images under debug_visuals/."),
     fail_on_parse_error: bool = typer.Option(False, "--fail-on-parse-error", help="Abort if any critical parse error occurs."),
 ) -> None:
     """Parse dataset and run Module A structural validation only."""
@@ -295,6 +296,8 @@ def scan(
         resolved_ws, cfg = _load_or_build_config(resolved_ds, workspace, config, fmt)
         if no_thumbnails:
             cfg.privacy.store_thumbnails = False
+        if no_debug_visuals:
+            cfg.privacy.store_debug_visuals = False
         if fail_on_parse_error:
             cfg.input.fail_on_parse_error = True
         res = run_scan(
@@ -331,11 +334,13 @@ def _apply_common_cli_overrides(
     cfg: DiqpConfig,
     *,
     no_thumbnails: bool = False,
+    no_debug_visuals: bool = False,
     no_sha256: bool = False,
     no_embeddings: bool = False,
     device: str | None = None,
     embedding_model: str | None = None,
     batch_size: int | None = None,
+    bbox_padding: float | None = None,
     metadata_csv: Path | None = None,
     conf_threshold: float | None = None,
     iou_threshold: float | None = None,
@@ -346,6 +351,8 @@ def _apply_common_cli_overrides(
         raise ValueError(f"Invalid --lang '{lang}'. Expected 'vi' or 'en'.")
     if no_thumbnails:
         cfg.privacy.store_thumbnails = False
+    if no_debug_visuals:
+        cfg.privacy.store_debug_visuals = False
     if no_sha256:
         cfg.analysis.compute_sha256 = False
     if no_embeddings:
@@ -359,6 +366,8 @@ def _apply_common_cli_overrides(
         cfg.compute.embedding_model = embedding_model
     if batch_size is not None:
         cfg.compute.batch_size = batch_size
+    if bbox_padding is not None:
+        cfg.analysis.embeddings_config.object_padding_ratio = bbox_padding
     if metadata_csv is not None:
         cfg.input.metadata_csv = metadata_csv.resolve()
     if conf_threshold is not None:
@@ -374,6 +383,7 @@ def _print_run_summary(res: RunResult, title: str = "Analysis complete") -> None
     totals = res.summary["statistics"]["totals"]
     sev = res.summary["findings_summary"]["by_severity"]
     tr = res.summary.get("training_readiness") or {}
+    dbg = res.summary.get("debug_visuals") or {}
     console.print(f"[green]{title}:[/green] run_id={res.run_id} (mode={res.summary.get('analysis_mode', 'full')})")
     console.print(f"Workspace run directory: {res.run_dir}")
     console.print(
@@ -389,6 +399,10 @@ def _print_run_summary(res: RunResult, title: str = "Analysis complete") -> None
         console.print(
             f"Training readiness: [bold]{tr.get('quality_score_pct')}%[/bold] "
             f"(grade={tr.get('grade')}, verdict={tr.get('verdict')}, can_train={tr.get('can_train')})"
+        )
+    if dbg.get("total_images_rendered"):
+        console.print(
+            f"Debug visuals: {dbg['total_images_rendered']} annotated image(s) -> {dbg.get('root_dir')}"
         )
     if res.report_path:
         console.print(f"HTML report: [bold]{res.report_path}[/bold]")
@@ -406,11 +420,13 @@ def analyze(
     split: str | None = typer.Option(None, "--split", help="Filter images to a specific split (requires existing splits)."),
     no_report: bool = typer.Option(False, "--no-report", help="Skip HTML report generation."),
     no_thumbnails: bool = typer.Option(False, "--no-thumbnails", help="Disable thumbnail generation."),
+    no_debug_visuals: bool = typer.Option(False, "--no-debug-visuals", help="Disable annotated debug images under debug_visuals/."),
     no_sha256: bool = typer.Option(False, "--no-sha256", help="Skip image SHA-256 hashing for speed."),
     no_embeddings: bool = typer.Option(False, "--no-embeddings", help="Skip visual embeddings & clustering (Modules D/E/F)."),
     device: str | None = typer.Option(None, "--device", help="Compute device: auto | cpu | cuda."),
     embedding_model: str | None = typer.Option(None, "--embedding-model", help="Encoder: auto | local_stats_v1 | dinov2_vits14 | dinov2_vitb14."),
     batch_size: int | None = typer.Option(None, "--batch-size", min=1, help="Embedding inference batch size."),
+    bbox_padding: float | None = typer.Option(None, "--bbox-padding", min=0.0, max=0.5, help="Per-BBox crop padding ratio for Modules D/E/F (0.0=tight BBox, default=0.10)."),
     metadata_csv: Path | None = typer.Option(None, "--metadata-csv", exists=True, dir_okay=False, help="Optional CSV mapping relative_path/image_id to external metadata columns."),
     predictions: Path | None = typer.Option(None, "--predictions", exists=True, help="Optional COCO/DIQP JSON or YOLO prediction folder for Module L audit."),
     eval_summary: Path | None = typer.Option(None, "--eval-summary", exists=True, dir_okay=False, help="Optional existing evaluation summary JSON for Module P."),
@@ -439,11 +455,13 @@ def analyze(
         _apply_common_cli_overrides(
             cfg,
             no_thumbnails=no_thumbnails,
+            no_debug_visuals=no_debug_visuals,
             no_sha256=no_sha256,
             no_embeddings=no_embeddings,
             device=device,
             embedding_model=embedding_model,
             batch_size=batch_size,
+            bbox_padding=bbox_padding,
             metadata_csv=metadata_csv,
             conf_threshold=conf_threshold,
             iou_threshold=iou_threshold,
@@ -714,6 +732,7 @@ def audit_predictions(
     conf_threshold: float | None = typer.Option(None, "--conf-threshold", min=0.0, max=1.0, help="Confidence threshold for prediction filtering."),
     iou_threshold: float | None = typer.Option(None, "--iou-threshold", min=0.01, max=1.0, help="IoU threshold for matching predictions to GT."),
     lang: str = typer.Option("vi", "--lang", help="HTML report language: vi (Vietnamese, default) | en (English)."),
+    no_debug_visuals: bool = typer.Option(False, "--no-debug-visuals", help="Disable annotated debug images under debug_visuals/."),
     no_report: bool = typer.Option(False, "--no-report", help="Skip HTML report generation."),
 ) -> None:
     """Audit existing model predictions & evaluation summaries (Modules L, M, P)."""
@@ -723,6 +742,8 @@ def audit_predictions(
     try:
         resolved_ds = dataset_root.resolve()
         resolved_ws, cfg = _load_or_build_config(resolved_ds, workspace, config, fmt)
+        if no_debug_visuals:
+            cfg.privacy.store_debug_visuals = False
         if conf_threshold is not None:
             cfg.analysis.model_audit_config.conf_threshold = conf_threshold
         if iou_threshold is not None:
@@ -839,6 +860,7 @@ def quick_check(
     config: Path | None = typer.Option(None, "--config", "-c", help="Optional path to diqp.yaml."),
     fmt: str | None = typer.Option(None, "--format", "-f", help="Override format detection."),
     max_images: int | None = typer.Option(None, "--max-images", min=1, help="Limit analysis to first N discovered images."),
+    no_debug_visuals: bool = typer.Option(False, "--no-debug-visuals", help="Disable annotated debug images under debug_visuals/."),
     no_report: bool = typer.Option(False, "--no-report", help="Skip HTML report generation."),
     lang: str = typer.Option("vi", "--lang", help="HTML report language: vi (Vietnamese, default) | en (English)."),
 ) -> None:
@@ -846,7 +868,7 @@ def quick_check(
     try:
         resolved_ds = dataset_root.resolve()
         resolved_ws, cfg = _load_or_build_config(resolved_ds, workspace, config, fmt)
-        _apply_common_cli_overrides(cfg, lang=lang)
+        _apply_common_cli_overrides(cfg, no_debug_visuals=no_debug_visuals, lang=lang)
         comb = run_combined_check(
             resolved_ds,
             resolved_ws,
@@ -881,6 +903,7 @@ def standard_check(
     max_images: int | None = typer.Option(None, "--max-images", min=1, help="Limit analysis to first N discovered images."),
     metadata_csv: Path | None = typer.Option(None, "--metadata-csv", exists=True, dir_okay=False, help="Optional CSV mapping relative_path/image_id to metadata."),
     with_split_report: bool = typer.Option(True, "--with-split-report/--no-split-report", help="Include informational split report."),
+    no_debug_visuals: bool = typer.Option(False, "--no-debug-visuals", help="Disable annotated debug images under debug_visuals/."),
     no_report: bool = typer.Option(False, "--no-report", help="Skip HTML report generation."),
     lang: str = typer.Option("vi", "--lang", help="HTML report language: vi (Vietnamese, default) | en (English)."),
 ) -> None:
@@ -888,7 +911,7 @@ def standard_check(
     try:
         resolved_ds = dataset_root.resolve()
         resolved_ws, cfg = _load_or_build_config(resolved_ds, workspace, config, fmt)
-        _apply_common_cli_overrides(cfg, metadata_csv=metadata_csv, lang=lang)
+        _apply_common_cli_overrides(cfg, no_debug_visuals=no_debug_visuals, metadata_csv=metadata_csv, lang=lang)
         comb = run_combined_check(
             resolved_ds,
             resolved_ws,
@@ -928,10 +951,12 @@ def full_check(
     device: str | None = typer.Option(None, "--device", help="Compute device: auto | cpu | cuda."),
     embedding_model: str | None = typer.Option(None, "--embedding-model", help="Encoder: auto | local_stats_v1 | dinov2_vits14 | dinov2_vitb14."),
     batch_size: int | None = typer.Option(None, "--batch-size", min=1, help="Embedding inference batch size."),
+    bbox_padding: float | None = typer.Option(None, "--bbox-padding", min=0.0, max=0.5, help="Per-BBox crop padding ratio for Modules D/E/F (0.0=tight BBox, default=0.10)."),
     plan_splits: bool = typer.Option(False, "--plan-splits", help="Also simulate split proposal in workspace/splits/ (never modifies dataset)."),
     split_strategy: str = typer.Option("group_stratified", "--split-strategy", help="Split strategy if --plan-splits is enabled."),
     unlabeled_dir: Path | None = typer.Option(None, "--unlabeled-dir", exists=True, file_okay=False, help="Optional unlabeled image folder for Module N active-learning shortlist."),
     budget: int = typer.Option(100, "--budget", "-k", min=1, help="Active-learning shortlist budget if --unlabeled-dir is provided."),
+    no_debug_visuals: bool = typer.Option(False, "--no-debug-visuals", help="Disable annotated debug images under debug_visuals/."),
     no_report: bool = typer.Option(False, "--no-report", help="Skip HTML report generation."),
     lang: str = typer.Option("vi", "--lang", help="HTML report language: vi (Vietnamese, default) | en (English)."),
 ) -> None:
@@ -941,9 +966,11 @@ def full_check(
         resolved_ws, cfg = _load_or_build_config(resolved_ds, workspace, config, fmt)
         _apply_common_cli_overrides(
             cfg,
+            no_debug_visuals=no_debug_visuals,
             device=device,
             embedding_model=embedding_model,
             batch_size=batch_size,
+            bbox_padding=bbox_padding,
             metadata_csv=metadata_csv,
             lang=lang,
         )

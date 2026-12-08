@@ -131,7 +131,21 @@ I18N: dict[str, dict[str, str]] = {
         "lbl_clus_cands": "Ứng viên từ phân cụm nội lớp (Module E)",
         "lbl_cross_cand": "Ứng viên nghi lẫn nhãn chéo lớp (Module F)",
         "sec_cross_pairs": "Cặp nhãn tương đồng cao trong không gian Embedding",
-        "sec_crop_gallery": "Thư viện ảnh Crop cần kiểm tra",
+        "sec_crop_gallery": "Thư viện BBox Crop bất thường cần kiểm tra",
+        "bbox_scope_banner": "Phân cụm nội lớp (Module E) và tương đồng chéo nhãn (Module F) chạy TRỰC TIẾP trên từng BBox crop (object_embeddings) — KHÔNG gom cụm trên toàn ảnh.",
+        "sec_bbox_clusters": "Kết quả phân cụm BBox nội lớp theo từng Class (Module E)",
+        "copy_path": "Copy đường dẫn ảnh",
+        "copied": "Đã sao chép",
+        "debug_folder_title": "Thư mục ảnh Debug trực quan (debug_visuals)",
+        "debug_folder_note": "Mở thư mục bên dưới trong File Explorer để xem toàn bộ ảnh đã vẽ khung BBox bất thường + dải phóng to đối tượng nhỏ:",
+        "debug_img_label": "Ảnh Debug đã vẽ BBox / Polygon",
+        "raw_thumb_label": "Ảnh gốc thu nhỏ",
+        "crop_all_cls": "Mọi Class",
+        "crop_all_types": "Mọi loại bất thường",
+        "crop_search_ph": "Tìm theo tên ảnh, đường dẫn, object_id...",
+        "crop_empty": "Không có BBox crop nào khớp bộ lọc.",
+        "crop_click_hint": "Nhấp vào thẻ ảnh bất kỳ để phóng to BBox & xem ảnh Debug toàn khung hình.",
+        "bbox_detail_title": "Chi tiết BBox Crop & Ảnh Debug",
         "sec_cov": "Module I — Độ phủ điều kiện ảnh & Lát cắt thiếu / ít mẫu",
         "lbl_bright_b": "Phân bố độ sáng (Pixel)",
         "lbl_contrast_b": "Phân bố độ tương phản",
@@ -312,7 +326,21 @@ I18N: dict[str, dict[str, str]] = {
         "lbl_clus_cands": "Intra-Class Clustering Candidates (Module E)",
         "lbl_cross_cand": "Cross-Class Consistency Candidates (Module F)",
         "sec_cross_pairs": "Top Cross-Class Similar Pairs (Embedding Signal)",
-        "sec_crop_gallery": "Candidate Outlier Crops",
+        "sec_crop_gallery": "Candidate BBox Outlier Crops",
+        "bbox_scope_banner": "Intra-class clustering (Module E) and cross-class similarity (Module F) run directly on per-BBox crops (object_embeddings), NOT whole-image vectors.",
+        "sec_bbox_clusters": "Per-Class BBox Clustering Summary (Module E)",
+        "copy_path": "Copy image path",
+        "copied": "Copied",
+        "debug_folder_title": "Annotated Debug Visuals Folder (debug_visuals)",
+        "debug_folder_note": "Open this folder in your file manager to visually inspect annotated BBoxes and zoomed tiny-object inset strips:",
+        "debug_img_label": "Annotated Debug Image",
+        "raw_thumb_label": "Image Thumbnail",
+        "crop_all_cls": "All classes",
+        "crop_all_types": "All anomaly types",
+        "crop_search_ph": "Search image path, object_id...",
+        "crop_empty": "No candidate BBox crops match filters.",
+        "crop_click_hint": "Click any crop card to inspect the BBox alongside the full annotated debug frame.",
+        "bbox_detail_title": "BBox Crop & Debug Frame Detail",
         "sec_cov": "Module I — Condition Coverage & Missing/Underrepresented Slices",
         "lbl_bright_b": "Brightness Buckets",
         "lbl_contrast_b": "Contrast Buckets",
@@ -711,7 +739,7 @@ def localize_report_data(
             rec["suggested_human_action"] = a_vi
 
     s_disp["known_limitations"] = [
-        "DIQP v0.5 bao gồm đầy đủ Modules A–P: cấu trúc, thống kê, trùng lặp/rò rỉ, Embedding/Clustering, hình học/segmentation, độ phủ/domain/policy, kiểm toán mô hình (nếu truyền dự đoán), hàng đợi mẫu khó và đánh giá sẵn sàng training.",
+        "DIQP v0.7 bao gồm đầy đủ Modules A–P: cấu trúc, thống kê, trùng lặp/rò rỉ, Embedding theo từng BBox & Clustering, hình học/segmentation, độ phủ/domain/policy, kiểm toán mô hình, hàng đợi mẫu khó, đánh giá sẵn sàng training và thư mục ảnh trực quan debug_visuals.",
         "Thuộc tính độ sáng, tương phản và độ mờ được đo trực tiếp từ pixel (trừ khi truyền thêm --metadata-csv).",
         "Bất đồng mô hình và ngoại lệ Embedding chỉ là tín hiệu tham khảo (heuristic), không phải khẳng định ground truth.",
         "Công cụ hoạt động hoàn toàn chỉ đọc (read-only) trên dataset nguồn và không tự ý sửa, đổi nhãn, chia file hay tự chạy huấn luyện.",
@@ -755,3 +783,24 @@ def localize_report_data(
         "hard_examples": h_disp,
         "model_audit": m_disp,
     }
+
+
+def localize_crop_details(lang: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return display copies of enriched BBox crop metadata."""
+    out = copy.deepcopy(items)
+    for row in out:
+        sev = str(row.get("severity", "info"))
+        row["severity_label"] = _SEV_VI.get(sev, sev) if lang == "vi" else sev
+        if lang == "vi" and row.get("explanation"):
+            tmp_f = {
+                "type": row.get("primary_finding_type", ""),
+                "object_id": row.get("object_id"),
+                "class_name": row.get("class_name"),
+                "severity": sev,
+                "info_category": "heuristic_review_candidate",
+                "evidence": {},
+            }
+            _translate_finding_vi(tmp_f)
+            if tmp_f.get("explanation"):
+                row["explanation"] = tmp_f["explanation"]
+    return out

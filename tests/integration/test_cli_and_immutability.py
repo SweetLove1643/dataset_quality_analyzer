@@ -269,3 +269,73 @@ def test_cli_three_levels_and_full_check_workflow(tmp_path: Path) -> None:
     assert "mode=full" in r_f.output
     assert "Split simulation" in r_f.output
     assert snapshot_tree(ds) == before
+
+
+def test_cli_v07_version_debug_visuals_and_bbox_clustering(tmp_path: Path) -> None:
+    r_ver = runner.invoke(app, ["--version"])
+    assert r_ver.exit_code == 0, r_ver.output
+    assert "0.7.0" in r_ver.output
+
+    ds = tmp_path / "ds_v07"
+    ws = tmp_path / "ws_v07"
+    _create_sample_dataset(ds)
+    before = snapshot_tree(ds)
+
+    r_full = runner.invoke(
+        app,
+        ["full-check", str(ds), "--workspace", str(ws), "--bbox-padding", "0.15", "--lang", "vi"],
+    )
+    assert r_full.exit_code == 0, r_full.output
+    assert "Debug visuals:" in r_full.output
+    assert snapshot_tree(ds) == before
+
+    runs_dir = ws / "runs"
+    full_run = sorted(
+        (p for p in runs_dir.iterdir() if p.is_dir()),
+        key=lambda p: ((p / "summary.json").stat().st_mtime_ns, p.name),
+    )[-1]
+    debug_dir = full_run / "debug_visuals"
+    assert (debug_dir / "index.json").is_file()
+    assert (debug_dir / "index.csv").is_file()
+    assert (debug_dir / "README.txt").is_file()
+
+    run_summary = json.loads((full_run / "summary.json").read_text(encoding="utf-8"))
+    assert run_summary["tool_version"] == "0.7.0"
+    assert run_summary["embeddings"]["object_padding_ratio"] == 0.15
+    assert run_summary["clustering"]["clustering_scope"] == "bbox_object_crop"
+    assert run_summary["clustering"]["object_padding_ratio"] == 0.15
+    assert run_summary["cross_class"]["clustering_scope"] == "bbox_object_crop"
+    assert run_summary["debug_visuals"]["enabled"] is True
+
+    html = (full_run / "report" / "index.html").read_text(encoding="utf-8")
+    assert 'class="copy-btn"' in html
+    assert "data-copy=" in html
+    assert "bbox_object_crop" in html
+    assert "bbox_padding=0.15" in html
+    assert "CROP_DETAILS" in html
+
+    # Verify no forbidden mutation buttons exist in generated HTML
+    button_texts = [
+        re.sub(r"<[^>]+>", "", m).strip().lower()
+        for m in re.findall(r"<button\b[^>]*>(.*?)</button>", html, flags=re.IGNORECASE | re.DOTALL)
+    ]
+    forbidden_labels = {
+        "fix", "repair", "apply", "relabel", "move", "delete", "train", "sync to cvat",
+        "sửa", "khắc phục", "áp dụng", "đổi nhãn", "di chuyển", "xóa", "huấn luyện", "đồng bộ cvat",
+    }
+    for btn_txt in button_texts:
+        assert btn_txt not in forbidden_labels, f"Forbidden mutation button found: {btn_txt!r}"
+
+    # Verify --no-debug-visuals skips debug_visuals/
+    ws_nodbg = tmp_path / "ws_nodbg"
+    r_nodbg = runner.invoke(
+        app,
+        ["quick-check", str(ds), "--workspace", str(ws_nodbg), "--no-debug-visuals"],
+    )
+    assert r_nodbg.exit_code == 0, r_nodbg.output
+    nodbg_run = sorted(
+        (p for p in (ws_nodbg / "runs").iterdir() if p.is_dir()),
+        key=lambda p: ((p / "summary.json").stat().st_mtime_ns, p.name),
+    )[-1]
+    assert not (nodbg_run / "debug_visuals").exists()
+    assert snapshot_tree(ds) == before

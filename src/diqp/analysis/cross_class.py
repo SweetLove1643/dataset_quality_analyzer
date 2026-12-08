@@ -43,6 +43,7 @@ def run_cross_class_analysis(
     if len(classes_present) < 2 or len(valid_positions) < 4:
         empty_summary = {
             "applicable": False,
+            "clustering_scope": "bbox_object_crop",
             "classes_count": len(classes_present),
             "note": "Need at least 2 classes and 4 embedded objects for cross-class similarity analysis.",
         }
@@ -193,6 +194,7 @@ def run_cross_class_analysis(
 
     summary = {
         "applicable": True,
+        "clustering_scope": "bbox_object_crop",
         "encoder": enc_meta.to_dict(),
         "signal_type": "embedding_similarity",
         "classes_count": n_cls,

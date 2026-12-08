@@ -91,3 +91,5 @@ Mặc định DIQP bật `privacy.local_only = True`, do đó sẽ **không tự
 - **`EncoderUnavailableError: privacy.local_only=True and DINOv2 weights were not found`**: Máy chưa có sẵn cache weights DINOv2 trong Torch Hub. Hãy chạy bước tải weights ở mục 3.2, hoặc đổi về `--embedding-model local_stats_v1` / dùng `standard-check`.
 - **Dataset lớn > 20.000 ảnh trên máy RAM/CPU hạn chế**: Chạy `quick-check` toàn tập trước, sau đó dùng `standard-check` (không trích xuất crop embeddings), hoặc thử nhanh bằng `--max-images 2000`.
 - **Workspace nằm trong thư mục dataset (`WorkspaceSafetyError`)**: Luôn đặt `--workspace` ở ngoài thư mục `dataset/` (ví dụ `.\workspace` cạnh `.\dataset`, không đặt `.\dataset\.diq`).
+- **Tối ưu ổ cứng nếu dataset có rất nhiều ảnh lỗi (`--no-debug-visuals`)**: Mặc định DIQP v0.7 tạo tối đa 80 ảnh debug/nhóm vào `run_dir/debug_visuals/`; thêm `--no-debug-visuals` nếu muốn tắt xuất ảnh vẽ BBox trực quan.
+- **Điều chỉnh độ cắt BBox khi phân cụm (`--bbox-padding`)**: Modules E & F chạy trên từng BBox crop (`object_embeddings`). Dùng `--bbox-padding 0.0` nếu muốn cắt sát 100% đúng tọa độ BBox (mặc định `0.10` lấy thêm 10% viền).

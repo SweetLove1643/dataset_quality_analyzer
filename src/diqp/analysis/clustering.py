@@ -74,6 +74,10 @@ def run_clustering_analysis(
         return (
             {
                 "applicable": False,
+                "clustering_scope": "bbox_object_crop",
+                "object_padding_ratio": config.analysis.embeddings_config.object_padding_ratio,
+                "context_padding_ratio": config.analysis.embeddings_config.context_padding_ratio,
+                "mask_object_background": config.analysis.embeddings_config.mask_object_background,
                 "objects_analyzed": len(bundle.object_ids),
                 "classes_analyzed": 0,
                 "candidate_counts": {},
@@ -479,6 +483,10 @@ def run_clustering_analysis(
 
     summary = {
         "applicable": True,
+        "clustering_scope": "bbox_object_crop",
+        "object_padding_ratio": config.analysis.embeddings_config.object_padding_ratio,
+        "context_padding_ratio": config.analysis.embeddings_config.context_padding_ratio,
+        "mask_object_background": config.analysis.embeddings_config.mask_object_background,
         "encoder": enc_meta.to_dict(),
         "objects_analyzed": len(bundle.object_ids),
         "classes_analyzed": sum(1 for c in class_summaries if c.get("analyzed")),
@@ -530,7 +538,16 @@ def generate_candidate_crop_thumbnails(
                     crop = _crop_with_padding(rgb, obj.bbox_xyxy, pad_ratio)
                     if crop is None:
                         continue
-                    crop.thumbnail((max_sz, max_sz))
+                    cw, ch = crop.size
+                    longest = max(cw, ch)
+                    target_min = min(max_sz, 96)
+                    if 0 < longest < target_min:
+                        scale = target_min / float(longest)
+                        nw = max(1, int(round(cw * scale)))
+                        nh = max(1, int(round(ch * scale)))
+                        crop = crop.resize((nw, nh), Image.Resampling.BICUBIC)
+                    elif longest > max_sz:
+                        crop.thumbnail((max_sz, max_sz))
                     out_name = f"{obj.object_id}.jpg"
                     crop.save(crop_dir / out_name, format="JPEG", quality=84)
                     created[obj.object_id] = f"../thumbnails/crops/{out_name}"
